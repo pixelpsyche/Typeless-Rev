@@ -56,7 +56,8 @@ from the Releases page. The installer is not notarized by Apple, so macOS stops 
 
 Then pick **Typeless-Rev** in the input menu in the menu bar, turn off "Use the Caps Lock key to
 switch to and from ABC" (System Settings > Keyboard > Input Sources), and in the microphone menu
-allow the microphone and download the speech data. Hold **Right Option** and speak.
+allow the microphone and download the speech data. Tap **Right Option** (or press the dictation key,
+F5, once it is chosen in the menu) and speak; tap again to finish.
 
 To update, install the newer `.pkg` the same way. To uninstall, remove the source from Input Sources
 and delete `~/Library/Input Methods/Typeless-Rev.app`.
@@ -185,7 +186,7 @@ failed to start) and its menu holds everything:
   for the current language setting (Auto-Detect needs two).
 - **Polish with Local LLM**: turn polishing on or off. If the polish model crashes the input method
   twice in a row, polishing turns itself off and the menu says so; switching it back on clears that.
-- **Speech Language** and **Push-to-Talk Key**: take effect on the next dictation.
+- **Speech Language**, **Push-to-Talk Key** and **Key Behavior**: take effect on the next dictation.
 - **Polish Model**: download (3 GB, once), cancel, or move to the Trash. Shows the state and size.
 - **Open Rime Folder** and **Redeploy Rime** (recompiles dictionaries, reloads `*.custom.yaml`).
 - **About** and **Quit** (macOS restarts the input method the next time it is used).
@@ -201,31 +202,44 @@ on or compose: keys go straight to the app.
 
 ## Voice
 
-Hold **Right Option**, speak, release. The words appear as marked text while you speak and are
-committed when you let go. Releasing is what finalizes the text; pressing any other key during
-the hold cancels the dictation (the modifier was part of a shortcut), and so does losing focus.
+Tap **Right Option**, speak, tap it again. The words appear as marked text while you speak and are
+committed when you finish, like the system's own dictation on F5. Escape throws the dictation away;
+any other key finishes it and keeps what was said; 30 seconds without speech finishes it too; losing
+focus drops it. A tap is a quick press with no other key: Right Option held with a letter stays a
+shortcut. **Key Behavior > Hold to Talk** brings back push-to-talk: hold, speak, release; any
+other key during the hold cancels.
 
-- **Needs macOS 26.** Speech runs on the device through `SpeechAnalyzer` / `SpeechTranscriber`;
-  nothing is sent anywhere.
+- **The dictation key (F5).** Choosing **Dictation Key (F5)** as the key remaps the microphone key
+  to F18 with `hidutil` (re-applied at every launch, since the mapping ends at logout), so it
+  reaches Typeless instead of the system's dictation. Choosing another key removes the mapping.
+  F5 as a plain function key (with fn) works too.
+- **Needs macOS 26.** Speech runs on the device through `SpeechAnalyzer`; nothing is sent anywhere.
+  The microphone runs with voice processing (noise suppression and automatic gain, as the system's
+  dictation has), and starts before the recognizer is ready, so the first words are not lost.
+- **Speech Engine.** **Apple Dictation** (the default) is `DictationTranscriber`, the model behind
+  the system's F5 dictation: tuned for speech into a text field, and it punctuates. **Apple Speech**
+  is `SpeechTranscriber`, the newer long-form model built for meetings and notes. **Whisper** writes
+  the final text with Apple Dictation showing the live text.
 - **First use.** macOS asks for microphone access. The first dictation in a locale downloads
-  Apple's speech model (a status tip says so); hold the key again once it is ready.
+  Apple's speech model (a status tip says so); press the key again once it is ready.
 - **Settings.** The menu bar sets these; they are also plain `defaults` keys:
 
   ```sh
   defaults write com.nyaaorick.inputmethod.TypelessRev speechLocale en-US       # default auto
-  defaults write com.nyaaorick.inputmethod.TypelessRev pushToTalkKey rightControl  # rightOption, rightControl, rightCommand
+  defaults write com.nyaaorick.inputmethod.TypelessRev pushToTalkKey rightControl  # rightOption, rightControl, rightCommand, dictationKey
+  defaults write com.nyaaorick.inputmethod.TypelessRev triggerMode hold         # default toggle
+  defaults write com.nyaaorick.inputmethod.TypelessRev speechEngine apple       # dictation (default), apple, whisper
   ```
 
   The menu applies changes on the next dictation; with `defaults`, restart the input method
   (`pkill Typeless-Rev`; macOS relaunches it).
 - **Keyboard first.** Voice does not start while a Rime composition is open.
-- **Language.** **Auto-Detect** (the default) listens in English (en-US) and Mandarin (zh-CN) at
-  once and commits the one that fits what you said, whichever mode you are in; the mode only
-  breaks a tie. The menu's other entries pin a single language. Both speech models download on
-  first use. Mixed speech goes to one language as a whole: Chinese with English words comes out
-  as Chinese with the English words as the Mandarin model hears them (usually right for common
-  words, sometimes dropped or garbled), and English with a Chinese name may come out in either.
-  Running two recognizers costs some extra CPU while you hold the key.
+- **Language.** With Apple Dictation, **Auto-Detect** (the default) uses the Mandarin model alone: it
+  writes Chinese and keeps English words inside Chinese speech as English. Whole English sentences
+  come out rougher (a word may slip, with Chinese punctuation): if you mostly speak English, pick
+  English (US) in the menu. With Apple Speech, Auto-Detect runs an English (en-US) and a Mandarin (zh-CN)
+  recognizer at once and commits whichever fits, as a whole: English words inside Chinese come
+  out as the Mandarin model hears them. The menu's other entries pin a single language.
 
 ### Polish
 

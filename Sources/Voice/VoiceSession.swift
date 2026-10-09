@@ -57,8 +57,15 @@ final class VoiceSession {
     var onFailure: ((VoiceError) -> Void)?
     /// Microphone level, 0...1, a dozen times a second while listening.
     var onLevel: ((Float) -> Void)?
+    /// Nothing was heard for `silenceTimeout`: the owner should finish the utterance.
+    var onSilence: (() -> Void)?
 
     private let recognition: Recognition
+    private let model: SpeechModel
+    /// Toggle mode: the user may talk for a while, so no short-utterance tuning.
+    private let longForm: Bool
+    /// How long the microphone may hear nothing before `onSilence`; nil never.
+    private let silenceTimeout: Duration?
     /// Words to expect (`VocabularyHints`), handed to the analyzer as contextual strings.
     private let hints: [String]
     private let whisper: WhisperRequest?
@@ -88,12 +95,25 @@ final class VoiceSession {
     private var updates = 0
     private var setupFinished = false
     private let startedAt = ContinuousClock.now
+    /// Where the time goes before the first word shows, for the summary.
+    private var microphoneAt: Duration?
+    private var readyAt: Duration?
+    private var firstTextAt: Duration?
+    private var lastSoundAt = ContinuousClock.now
+    private var silenceTask: Task<Void, Never>?
+
+    /// A meter reading above this is someone talking, not room noise.
+    static let speechLevel: Float = 0.3
 
     init(
-        recognition: Recognition, hints: [String] = [], whisper: WhisperRequest? = nil,
-        feed: AudioFeed = MicrophoneFeed(), finalizeTimeout: Duration = .seconds(3)
+        recognition: Recognition, model: SpeechModel = .dictation, longForm: Bool = false,
+        hints: [String] = [], whisper: WhisperRequest? = nil, feed: AudioFeed = MicrophoneFeed(),
+        finalizeTimeout: Duration = .seconds(3), silenceTimeout: Duration? = nil
     ) {
         self.recognition = recognition
+        self.model = model
+        self.longForm = longForm
+        self.silenceTimeout = silenceTimeout
         self.hints = hints
         self.whisper = whisper
         if whisper != nil, let microphone = feed as? MicrophoneFeed {
@@ -108,14 +128,11 @@ final class VoiceSession {
         self.finalizeTimeout = finalizeTimeout
     }
 
-    convenience init(locale: Locale, feed: AudioFeed = MicrophoneFeed(), finalizeTimeout: Duration = .seconds(3)) {
-        self.init(recognition: .fixed(locale), feed: feed, finalizeTimeout: finalizeTimeout)
-    }
-
-    static func makeTranscriber(locale: Locale) -> SpeechTranscriber {
-        SpeechTranscriber(
-            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults],
-            attributeOptions: [.transcriptionConfidence])
+    convenience init(
+        locale: Locale, model: SpeechModel = .dictation, feed: AudioFeed = MicrophoneFeed(),
+        finalizeTimeout: Duration = .seconds(3)
+    ) {
+        self.init(recognition: .fixed(locale), model: model, feed: feed, finalizeTimeout: finalizeTimeout)
     }
 
     /// Sum of confidence times characters over the runs of a result, and the characters covered.
@@ -140,19 +157,21 @@ final class VoiceSession {
             DispatchQueue.main.async { self.deliverLevel(level) }
         }
         setupTask = Task { await self.setUp() }
+        if let silenceTimeout { watchSilence(silenceTimeout) }
     }
 
     /// The key was released: stop listening and deliver the final transcript.
     ///
-    /// Released before setup finished, a live microphone has not started, so there is nothing to
-    /// wait for: an empty result is delivered at once. (Finalizing an analyzer that got no audio
-    /// hangs until `finalizeTimeout`, which kept the HUD up for three seconds after a quick tap.)
+    /// Released before setup finished, the microphone has been capturing all along, so what was
+    /// said is transcribed once the analyzer is ready. Unless nothing was said: then an empty result
+    /// is delivered at once. (Finalizing an analyzer that got no audio hangs until
+    /// `finalizeTimeout`, which kept the HUD up for three seconds after a quick tap.)
     func finish() {
         guard phase == .running else { return }
         finishRequested = true
         if pipeline != nil {
             beginFinalizing()
-        } else if feed.isLive {
+        } else if feed.isLive, peakLevel < Self.speechLevel {
             phase = .finishing
             deliver()
         }
@@ -173,22 +192,26 @@ final class VoiceSession {
         var input: AsyncStream<AnalyzerInput>.Continuation?
         var results: [Task<Void, Never>] = []
         do {
-            var transcribers: [SpeechTranscriber] = []
+            // The microphone first: it holds what it hears until the analyzer below is ready.
+            try await feed.start()
+            let microphone = startedAt.duration(to: .now)
+            await MainActor.run { self.microphoneAt = microphone }
+
+            var modules: [any SpeechModule] = []
             for locale in recognition.locales {
-                guard let resolved = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+                guard let resolved = await model.supportedLocale(equivalentTo: locale) else {
                     throw VoiceError.unsupportedLocale(locale.identifier)
                 }
-                let transcriber = Self.makeTranscriber(locale: resolved)
-                guard await VoiceAssets.isInstalled(transcriber, locale: resolved) else {
+                guard await VoiceAssets.isInstalled(model, locale: resolved) else {
                     throw VoiceError.assetsMissing(resolved.identifier)
                 }
-                transcribers.append(transcriber)
+                modules.append(model.module(locale: resolved, longForm: longForm))
             }
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: transcribers) else {
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
                 throw VoiceError.noAudioFormat
             }
 
-            let newAnalyzer = SpeechAnalyzer(modules: transcribers)
+            let newAnalyzer = SpeechAnalyzer(modules: modules)
             if !hints.isEmpty {
                 // Only a bias toward these words: recognition works without them, so a failure is not fatal.
                 let context = AnalysisContext()
@@ -202,16 +225,15 @@ final class VoiceSession {
             let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
             analyzer = newAnalyzer
             input = continuation
-            for (index, transcriber) in transcribers.enumerated() {
+            for (index, module) in modules.enumerated() {
                 results.append(
                     Task {
                         do {
-                            for try await result in transcriber.results {
-                                let text = String(result.text.characters)
-                                let isFinal = result.isFinal
-                                let confidence = Self.confidence(of: result.text)
+                            for try await piece in SpeechModel.results(of: module) {
+                                let text = String(piece.text.characters)
+                                let confidence = Self.confidence(of: piece.text)
                                 await MainActor.run {
-                                    self.apply(text, isFinal: isFinal, confidence: confidence, track: index)
+                                    self.apply(text, isFinal: piece.isFinal, confidence: confidence, track: index)
                                 }
                             }
                         } catch {
@@ -223,7 +245,7 @@ final class VoiceSession {
 
             try await newAnalyzer.start(inputSequence: stream)
             try Task.checkCancellation()
-            try await feed.start(target: format) { buffer in
+            try await feed.connect(target: format) { buffer in
                 continuation.yield(AnalyzerInput(buffer: buffer))
             }
 
@@ -251,19 +273,37 @@ final class VoiceSession {
         }
         self.pipeline = pipeline
         setupFinished = true
+        readyAt = startedAt.duration(to: .now)
         if finishRequested { beginFinalizing() }
     }
 
     private func deliverLevel(_ level: Float) {
         guard phase == .running else { return }
         peakLevel = max(peakLevel, level)
+        if level >= Self.speechLevel { lastSoundAt = .now }
         onLevel?(level)
+    }
+
+    /// Toggle mode has no key release to end on: a long enough silence ends the utterance.
+    private func watchSilence(_ timeout: Duration) {
+        silenceTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, self.phase == .running else { return }
+                if self.lastSoundAt.duration(to: .now) >= timeout {
+                    Log.ime.info("voice: \(timeout.components.seconds)s of silence, finishing")
+                    self.onSilence?()
+                    return
+                }
+            }
+        }
     }
 
     private func apply(_ text: String, isFinal: Bool, confidence: (sum: Double, weight: Int)?, track: Int) {
         guard phase == .running || phase == .finishing else { return }
         tracks[track].apply(text, isFinal: isFinal, confidence: confidence)
         updates += 1
+        if firstTextAt == nil, !text.isEmpty { firstTextAt = startedAt.duration(to: .now) }
         onText?(tracks[leadingTrack].text)
     }
 
@@ -334,10 +374,13 @@ final class VoiceSession {
     }
 
     private func logSummary(_ outcome: String, characters: Int) {
-        let elapsed = startedAt.duration(to: .now)
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        func seconds(_ duration: Duration?) -> String {
+            guard let duration else { return "-" }
+            let value = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+            return String(format: "%.2fs", value)
+        }
         Log.ime.info(
-            "voice summary: \(outcome, privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, \(String(format: "%.2f", seconds), privacy: .public)s")
+            "voice summary: \(outcome, privacy: .public), \(String(describing: self.model), privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, microphone \(seconds(self.microphoneAt), privacy: .public), ready \(seconds(self.readyAt), privacy: .public), first text \(seconds(self.firstTextAt), privacy: .public), total \(seconds(self.startedAt.duration(to: .now)), privacy: .public)")
     }
 
     private func fail(_ error: VoiceError) {
@@ -353,6 +396,7 @@ final class VoiceSession {
         feed.stop()
         setupTask?.cancel()
         timeoutTask?.cancel()
+        silenceTask?.cancel()
         if let pipeline {
             pipeline.input.finish()
             pipeline.results.forEach { $0.cancel() }

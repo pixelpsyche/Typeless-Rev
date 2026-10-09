@@ -75,4 +75,51 @@ final class PushToTalkTests: XCTestCase {
     func testEveryKeyHasADistinctKeyCode() {
         XCTAssertEqual(Set(PushToTalkKey.allCases.map(\.keyCode)).count, PushToTalkKey.allCases.count)
     }
+
+    func testDictationKeyIsAKeyNotAModifier() {
+        var detector = PushToTalkDetector(key: .dictationKey)
+        XCTAssertNil(detector.flagsChanged(keyCode: 79, flags: []))
+        XCTAssertEqual(detector.keyDown(keyCode: 79), .press)
+        // Auto-repeat while held.
+        XCTAssertNil(detector.keyDown(keyCode: 79))
+        XCTAssertEqual(detector.keyUp(keyCode: 79), .release)
+        XCTAssertNil(detector.keyUp(keyCode: 79))
+    }
+
+    func testDictationKeyAcceptsPlainF5() {
+        var detector = PushToTalkDetector(key: .dictationKey)
+        XCTAssertEqual(detector.keyDown(keyCode: 96), .press)
+        XCTAssertEqual(detector.keyUp(keyCode: 96), .release)
+        XCTAssertNil(detector.keyDown(keyCode: 97))  // F6
+    }
+
+    func testModifierKeysIgnoreKeyDown() {
+        var detector = PushToTalkDetector(key: .rightOption)
+        XCTAssertNil(detector.keyDown(keyCode: 61))
+        XCTAssertNil(detector.keyDown(keyCode: 79))
+    }
+
+    func testTapToggles() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        XCTAssertTrue(tap.release(at: 10.2))
+    }
+
+    func testLongPressIsNotATap() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        XCTAssertFalse(tap.release(at: 11))
+    }
+
+    func testShortcutIsNotATap() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        tap.interrupt()
+        XCTAssertFalse(tap.release(at: 10.1))
+    }
+
+    func testReleaseWithoutPressIsNotATap() {
+        var tap = ModifierTap()
+        XCTAssertFalse(tap.release(at: 10))
+    }
 }

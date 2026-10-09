@@ -20,7 +20,7 @@ sleep 1
 pgrep -x Typeless-Rev >/dev/null || open "$APP"
 sleep 1
 if pgrep -x Typeless-Rev >/dev/null; then
-  echo "==> Typeless-Rev is running. Pick it in the input menu, then hold Right Option and speak."
+  echo "==> Typeless-Rev is running. Pick it in the input menu, then tap Right Option, speak, and tap it again."
 else
   echo "==> Installed, but it did not start; pick Typeless-Rev in the input menu to start it."
 fi

@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.install()
         RimeEngine.shared.start(.app)
         MemoryGovernor.shared.start()
+        // The key mapping does not survive logout.
+        DictationKeyRemap.sync()
         Log.app.info("input method server \(connectionName, privacy: .public) is up")
     }
 

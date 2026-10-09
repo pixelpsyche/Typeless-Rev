@@ -87,7 +87,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if let note = memoryNote() {
             add(note, enabled: false, symbol: "memorychip")
         } else if VoiceSettings.speechEngine == .whisper, let reason = whisperFallbackReason() {
-            add("Using Apple Speech: Whisper \(reason)", enabled: false, symbol: "info.circle")
+            add("Using Apple Dictation: Whisper \(reason)", enabled: false, symbol: "info.circle")
         }
 
         section("Setup")
@@ -97,6 +97,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         addChoices(
             "Push-to-Talk Key", symbol: "keyboard", #selector(selectKey(_:)),
             PushToTalkKey.allCases.map { ($0.rawValue, $0.title) }, selected: VoiceSettings.pushToTalkKey.rawValue)
+        addChoices(
+            "Key Behavior", symbol: "hand.tap", #selector(selectTriggerMode(_:)),
+            TriggerMode.allCases.map { ($0.rawValue, $0.title) }, selected: VoiceSettings.triggerMode.rawValue)
         let languages = [(id: VoiceSettings.autoDetect, name: "Auto-Detect")] + VoiceSettings.localeChoices
         addChoices(
             "Speech Language", symbol: "globe", #selector(selectLanguage(_:)),
@@ -225,7 +228,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func refreshSpeechData() {
         let locales = speechLocales()
         Task {
-            let ready = await VoiceAssets.areInstalled(locales: locales)
+            let ready = await VoiceAssets.areInstalled(locales: locales, model: VoiceSettings.speechModel)
             await MainActor.run { self.speechDataReady = ready }
         }
     }
@@ -407,7 +410,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func downloadSpeechData() {
         speechDataFailed = false
-        VoiceAssets.install(locales: speechLocales()) { [weak self] result in
+        VoiceAssets.install(locales: speechLocales(), model: VoiceSettings.speechModel) { [weak self] result in
             if case .failure(let error) = result {
                 Log.app.error("speech data install failed: \(error.message, privacy: .public)")
                 self?.speechDataFailed = true
@@ -420,6 +423,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func selectKey(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let key = PushToTalkKey(rawValue: raw) {
             VoiceSettings.setPushToTalkKey(key)
+            DictationKeyRemap.sync()
+        }
+    }
+
+    @objc private func selectTriggerMode(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let mode = TriggerMode(rawValue: raw) {
+            VoiceSettings.setTriggerMode(mode)
         }
     }
 

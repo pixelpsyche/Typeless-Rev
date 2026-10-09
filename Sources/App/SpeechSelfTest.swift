@@ -3,7 +3,10 @@ import Foundation
 
 /// Headless check of the speech pipeline. Synthesizes a phrase with `say`, streams it
 /// through a `VoiceSession` exactly as the microphone would, and checks the transcript.
-/// Also runs the auto-detecting path, which listens in English and Mandarin at once.
+/// Runs every case through both Apple models (the dictation model behind F5, and the speech
+/// model) and prints their text and timing side by side. Also runs the speech model's
+/// auto-detecting path, which listens in English and Mandarin at once, and mixed speech through
+/// the dictation model's Mandarin alone.
 /// Downloads each locale's speech model on first run. Run with `Typeless-Rev --selftest-speech`.
 enum SpeechSelfTest {
     private struct Case {
@@ -42,14 +45,16 @@ enum SpeechSelfTest {
             return done()
         }
 
+        var comparison: [String] = []
+        for model in [SpeechModel.dictation, .speech] {
         for testCase in cases {
             let locale = Locale(identifier: testCase.locale)
-            let tag = testCase.locale
+            let tag = "\(model) \(testCase.locale)"
 
             // 1. The on-device model must be installed.
             var installResult: Result<Void, VoiceError>?
             var started = Date()
-            VoiceAssets.install(locale: locale) { installResult = $0 }
+            VoiceAssets.install(locale: locale, model: model) { installResult = $0 }
             _ = spin(timeout: 900) { installResult != nil }
             guard case .success = installResult else {
                 check("\(tag): speech data is installed", false, installResult.map { "\($0)" } ?? "timed out")
@@ -75,8 +80,12 @@ enum SpeechSelfTest {
             var finalText: String?
             var failure: VoiceError?
             var partials = 0
-            let session = VoiceSession(locale: locale, feed: FileFeed(url: audio))
-            session.onText = { _ in partials += 1 }
+            var firstText: TimeInterval?
+            let session = VoiceSession(locale: locale, model: model, feed: FileFeed(url: audio))
+            session.onText = { text in
+                partials += 1
+                if firstText == nil, !text.isEmpty { firstText = Date().timeIntervalSince(started) }
+            }
             session.onFinish = { finalText = $0 }
             session.onFailure = { failure = $0 }
             started = Date()
@@ -89,10 +98,12 @@ enum SpeechSelfTest {
             check("\(tag): transcript contains the spoken words", testCase.expected.allSatisfy(lowered.contains),
                 finalText ?? "none")
             check("\(tag): text updates arrived while transcribing", partials > 0, "\(partials) updates")
+            comparison.append(
+                String(format: "%@  first text %.2fs, final %@  %@", tag, firstText ?? -1, elapsed, finalText ?? "none"))
 
             // 4. A cancelled session must stay silent.
             var spoke = false
-            let cancelled = VoiceSession(locale: locale, feed: FileFeed(url: audio))
+            let cancelled = VoiceSession(locale: locale, model: model, feed: FileFeed(url: audio))
             cancelled.onText = { _ in spoke = true }
             cancelled.onFinish = { _ in spoke = true }
             cancelled.onFailure = { _ in spoke = true }
@@ -104,7 +115,7 @@ enum SpeechSelfTest {
             // 5. Released before setup finishes (a quick tap): a live feed has captured nothing,
             //    so the empty result comes at once instead of after the finalize timeout.
             var tapped: String?
-            let tap = VoiceSession(locale: locale, feed: SilentLiveFeed())
+            let tap = VoiceSession(locale: locale, model: model, feed: SilentLiveFeed())
             tap.onFinish = { tapped = $0 }
             let tapStarted = Date()
             tap.start()
@@ -113,6 +124,7 @@ enum SpeechSelfTest {
             let tapTime = Date().timeIntervalSince(tapStarted)
             check("\(tag): a quick tap ends at once with no text", tapped == "" && tapTime < 0.5,
                 String(format: "%.2fs", tapTime))
+        }
         }
 
         // Auto-detect: both models listen to the same audio. The hint is deliberately wrong, to show
@@ -131,7 +143,7 @@ enum SpeechSelfTest {
             let name = testCase.phrase == mixed.phrase ? "mixed" : testCase.locale
             var finalText: String?
             var failure: VoiceError?
-            let session = VoiceSession(recognition: .auto(hint: wrongHint), feed: FileFeed(url: audio))
+            let session = VoiceSession(recognition: .auto(hint: wrongHint), model: .speech, feed: FileFeed(url: audio))
             session.onFinish = { finalText = $0 }
             session.onFailure = { failure = $0 }
             let started = Date()
@@ -148,6 +160,36 @@ enum SpeechSelfTest {
                 finalText ?? "none")
         }
 
+        // The default auto-detect with the dictation model: Mandarin alone, English words kept.
+        for testCase in [mixed, cases[0]] {
+            let audio = FileManager.default.temporaryDirectory
+                .appendingPathComponent("typeless-rev-speech-\(UUID().uuidString).aiff")
+            defer { try? FileManager.default.removeItem(at: audio) }
+            let say = Process()
+            say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            say.arguments = ["-v", testCase.voice, "-o", audio.path, testCase.phrase]
+            try? say.run()
+            say.waitUntilExit()
+            var finalText: String?
+            var failure: VoiceError?
+            let session = VoiceSession(recognition: .fixed(Recognition.chineseLocale), model: .dictation, feed: FileFeed(url: audio))
+            session.onFinish = { finalText = $0 }
+            session.onFailure = { failure = $0 }
+            session.start()
+            session.finish()
+            _ = spin(timeout: 90) { finalText != nil || failure != nil }
+            let lowered = finalText?.lowercased() ?? ""
+            let name = testCase.phrase == mixed.phrase ? "mixed" : "english"
+            check("dictation zh-CN \(name): transcript contains the spoken words",
+                failure == nil && testCase.expected.allSatisfy(lowered.contains), finalText ?? failure?.message ?? "none")
+            // "Costco": the synthesized voice mangles "milk and eggs" for either model.
+            if testCase.phrase == mixed.phrase {
+                check("dictation zh-CN mixed: English words stay English", lowered.contains("costco"), finalText ?? "none")
+            }
+        }
+
+        print("\nA/B, same audio through each model:")
+        comparison.forEach { print("  \($0)") }
         print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
         return failures == 0 ? 0 : 1
     }
@@ -157,6 +199,7 @@ enum SpeechSelfTest {
 private final class SilentLiveFeed: AudioFeed {
     var onLevel: ((Float) -> Void)?
     let isLive = true
-    func start(target: AVAudioFormat, yield: @escaping (AVAudioPCMBuffer) -> Void) async throws {}
+    func start() async throws {}
+    func connect(target: AVAudioFormat, yield: @escaping (AVAudioPCMBuffer) -> Void) async throws {}
     func stop() {}
 }

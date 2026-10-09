@@ -18,6 +18,10 @@ final class TypelessInputController: IMKInputController {
     private var shiftEnglish = false
 
     private var pushToTalk = PushToTalkDetector(key: VoiceSettings.pushToTalkKey)
+    /// Toggle mode with a modifier key: tells a tap from a shortcut.
+    private var modifierTap = ModifierTap()
+    /// The utterance in progress was started in toggle mode: it ends with the next press, not a release.
+    private var voiceToggled = false
     /// The utterance in progress, from key press until its final text is committed.
     private var voice: VoiceSession?
     /// True once the key is up and the final result is pending.
@@ -47,7 +51,8 @@ final class TypelessInputController: IMKInputController {
     // MARK: - IMKInputController
 
     override func recognizedEvents(_ sender: Any!) -> Int {
-        Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
+        // Key up only matters for the dictation key held in hold mode.
+        Int(NSEvent.EventTypeMask([.keyDown, .keyUp, .flagsChanged]).rawValue)
     }
 
     /// Short id for the log: one controller per text field, each with its own mode.
@@ -64,12 +69,14 @@ final class TypelessInputController: IMKInputController {
         shiftEnglish = false
         applyKeyboard(client: sender as? IMKTextInput)
         pushToTalk = PushToTalkDetector(key: VoiceSettings.pushToTalkKey)
+        modifierTap = ModifierTap()
     }
 
     override func deactivateServer(_ sender: Any!) {
         Log.ime.info("deactivate \(self.tag, privacy: .public), mode \(String(describing: self.mode), privacy: .public)")
         focus.deactivated(at: ProcessInfo.processInfo.systemUptime)
         pushToTalk.reset()
+        modifierTap = ModifierTap()
         shiftEnglish = false
         commitComposition(sender)
         recent.invalidate()
@@ -238,25 +245,45 @@ final class TypelessInputController: IMKInputController {
     /// Watches for the push-to-talk key. Returns nil when the event is not voice's
     /// business and should go to Rime, otherwise the value `handle` should return.
     private func handleVoice(_ event: NSEvent, client: IMKTextInput) -> Bool? {
+        // The menu may have changed the key since this field gained focus.
+        if !pushToTalk.isDown, pushToTalk.key != VoiceSettings.pushToTalkKey {
+            pushToTalk = PushToTalkDetector(key: VoiceSettings.pushToTalkKey)
+        }
+        let toggle = VoiceSettings.triggerMode == .toggle
+        let shift = event.modifierFlags.contains(.shift)
+        let isTriggerKey = !pushToTalk.key.isModifier && pushToTalk.key.matches(keyCode: event.keyCode)
         switch event.type {
         case .flagsChanged:
-            // The menu may have changed the key since this field gained focus.
-            if !pushToTalk.isDown, pushToTalk.key != VoiceSettings.pushToTalkKey {
-                pushToTalk = PushToTalkDetector(key: VoiceSettings.pushToTalkKey)
-            }
             if event.keyCode == pushToTalk.key.keyCode {
                 Log.ime.info(
                     "push-to-talk key event: flags 0x\(String(event.modifierFlags.rawValue, radix: 16), privacy: .public), was \(self.pushToTalk.isDown ? "down" : "up", privacy: .public)")
             }
             switch pushToTalk.flagsChanged(keyCode: event.keyCode, flags: event.modifierFlags) {
-            case .press: beginVoice(client: client)
-            case .release: endVoice(skipPolish: event.modifierFlags.contains(.shift))
+            case .press:
+                if toggle { modifierTap.press(at: event.timestamp) } else { beginVoice(client: client) }
+            case .release:
+                if !toggle {
+                    endVoice(skipPolish: shift)
+                } else if modifierTap.release(at: event.timestamp) {
+                    toggleVoice(client: client, skipPolish: shift)
+                }
             case nil: break
             }
             // Modifier events are never swallowed; while dictating, Rime does not need them
             // (and syncing its empty composition would wipe the marked text).
             return voice == nil && pendingPolish == nil ? nil : false
+        case .keyDown where isTriggerKey:
+            Log.ime.info("dictation key down, was \(self.pushToTalk.isDown ? "down" : "up", privacy: .public)")
+            if pushToTalk.keyDown(keyCode: event.keyCode) == .press {
+                if toggle { toggleVoice(client: client, skipPolish: shift) } else { beginVoice(client: client) }
+            }
+            // The key and its repeats are dictation's: the app never sees F18 or F5.
+            return true
+        case .keyUp where isTriggerKey:
+            if pushToTalk.keyUp(keyCode: event.keyCode) == .release, !voiceToggled { endVoice(skipPolish: shift) }
+            return true
         case .keyDown:
+            modifierTap.interrupt()
             if pendingPolish != nil {
                 // Typing on means the user does not want to wait: keep what was said.
                 finishPolish(id: pendingPolish!.id, polished: nil)
@@ -268,6 +295,16 @@ final class TypelessInputController: IMKInputController {
                 // would land in the middle of it.
                 return true
             }
+            if voiceToggled {
+                // As with the system's dictation: Escape throws the utterance away; any other key
+                // ends it and keeps what was said. The key itself would land inside the transcript.
+                if event.keyCode == Self.escapeKeyCode {
+                    cancelVoice(client: client)
+                } else {
+                    endVoice(skipPolish: false)
+                }
+                return true
+            }
             // A key during the hold means the modifier belongs to a shortcut, not dictation.
             cancelVoice(client: client)
             return nil
@@ -276,7 +313,18 @@ final class TypelessInputController: IMKInputController {
         }
     }
 
-    private func beginVoice(client: IMKTextInput) {
+    private static let escapeKeyCode: UInt16 = 53
+
+    /// Toggle mode: a press starts dictation, the next one ends it.
+    private func toggleVoice(client: IMKTextInput, skipPolish: Bool) {
+        if voice == nil {
+            beginVoice(client: client, toggled: true)
+        } else if !voiceReleased {
+            endVoice(skipPolish: skipPolish)
+        }
+    }
+
+    private func beginVoice(client: IMKTextInput, toggled: Bool = false) {
         // Dictating over a Rime composition would mix the two; the user can commit first.
         guard voice == nil, !hasMarkedText else { return }
         // Never listen while a password field has focus.
@@ -290,7 +338,11 @@ final class TypelessInputController: IMKInputController {
         let context = captureContext(client)
         dictation = context
         let hints = VocabularyHints.terms(before: context.before, style: context.style)
-        let session = VoiceSession(recognition: recognition, hints: hints, whisper: whisperRequest(context, hints: hints))
+        let model = VoiceSettings.speechModel
+        let session = VoiceSession(
+            recognition: recognition, model: model, longForm: toggled, hints: hints,
+            whisper: whisperRequest(context, hints: hints),
+            silenceTimeout: toggled ? VoiceSettings.toggleSilenceTimeout : nil)
         session.onText = { [weak self, weak session] text in
             guard let self, let session, self.voice === session else { return }
             self.showVoiceText(text)
@@ -302,13 +354,18 @@ final class TypelessInputController: IMKInputController {
         session.onLevel = { level in VoiceHUD.shared.setLevel(level) }
         session.onFailure = { [weak self, weak session] error in
             guard let self, let session, self.voice === session else { return }
-            self.failVoice(error, recognition: recognition)
+            self.failVoice(error, recognition: recognition, model: model)
+        }
+        session.onSilence = { [weak self, weak session] in
+            guard let self, let session, self.voice === session else { return }
+            self.endVoice(skipPolish: false)
         }
         voice = session
+        voiceToggled = toggled
         voiceReleased = false
         skipPolish = false
         Log.ime.info(
-            "voice start in \(client.bundleIdentifier() ?? "?", privacy: .public), \(hints.count) hint terms")
+            "voice start in \(client.bundleIdentifier() ?? "?", privacy: .public), \(hints.count) hint terms, \(toggled ? "toggle" : "hold", privacy: .public)")
         VoiceStatus.phase = .listening
         VoiceHUD.shared.show(.listening, anchor: caretRect(client))
         session.start()
@@ -381,6 +438,7 @@ final class TypelessInputController: IMKInputController {
         voice = nil
         dictation = nil
         voiceReleased = false
+        voiceToggled = false
         if let client { clearMarkedText(client) }
         setVoiceIdle()
     }
@@ -405,6 +463,7 @@ final class TypelessInputController: IMKInputController {
         voice = nil
         dictation = nil
         voiceReleased = false
+        voiceToggled = false
         setVoiceIdle()
         guard let client = self.client() else {
             Log.ime.error("voice finished with no client to write into")
@@ -454,16 +513,17 @@ final class TypelessInputController: IMKInputController {
         recent.record(padded, context: context, caretAfter: caret == NSNotFound ? nil : caret)
     }
 
-    private func failVoice(_ error: VoiceError, recognition: Recognition) {
+    private func failVoice(_ error: VoiceError, recognition: Recognition, model: SpeechModel) {
         voice = nil
         dictation = nil
         voiceReleased = false
+        voiceToggled = false
         setVoiceIdle()
         guard let client = self.client() else { return }
         clearMarkedText(client)
         let anchor = caretRect(client)
         if case .assetsMissing = error {
-            installSpeechAssets(locales: recognition.locales, anchor: anchor)
+            installSpeechAssets(locales: recognition.locales, model: model, anchor: anchor)
         } else {
             Log.ime.error("voice failed: \(error.message, privacy: .public)")
             CandidatePanel.shared.presentTip(error.message, anchor: anchor, duration: 4)
@@ -471,13 +531,13 @@ final class TypelessInputController: IMKInputController {
     }
 
     /// First use of a language: fetch Apple's on-device models, then tell the user to try again.
-    private func installSpeechAssets(locales: [Locale], anchor: NSRect) {
+    private func installSpeechAssets(locales: [Locale], model: SpeechModel, anchor: NSRect) {
         CandidatePanel.shared.presentTip("Downloading speech data…", anchor: anchor, duration: 600)
-        VoiceAssets.install(locales: locales) { [weak self] result in
+        VoiceAssets.install(locales: locales, model: model) { [weak self] result in
             guard let self, self.voice == nil else { return }
             switch result {
             case .success:
-                CandidatePanel.shared.presentTip("Speech data is ready. Hold the key and speak.", anchor: anchor, duration: 3)
+                CandidatePanel.shared.presentTip("Speech data is ready. Press the key and speak.", anchor: anchor, duration: 3)
             case .failure(let error):
                 Log.ime.error("speech data install failed: \(error.message, privacy: .public)")
                 CandidatePanel.shared.presentTip(error.message, anchor: anchor, duration: 4)

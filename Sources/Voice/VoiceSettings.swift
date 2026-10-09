@@ -25,16 +25,23 @@ enum VoiceSettings {
     static let polishModelKey = "polishModel"
     static let autoDowngradeKey = "autoDowngrade"
     static let whisperOffloadedKey = "whisperOffloaded"
+    static let triggerModeKey = "triggerMode"
+
+    /// Toggle mode ends an utterance after this long without speech.
+    static let toggleSilenceTimeout: Duration = .seconds(30)
 
     /// Whether the transcript is polished by the local LLM. Defaults to on.
     static var polishEnabled: Bool {
         UserDefaults.standard.object(forKey: polishEnabledKey) as? Bool ?? true
     }
 
-    /// What to listen for: both English and Mandarin by default (the language is detected from the
-    /// speech), or the one language picked in the menu. `hint` is the language of the input mode.
+    /// What to listen for: the one language picked in the menu, or by default both English and
+    /// Mandarin. The dictation model's Mandarin hears both in one pass, English words kept as
+    /// English, as the system's own dictation does; the speech model needs one recognizer per
+    /// language and a pick between them. `hint` is the language of the input mode.
     static func recognition(hint: SpeechLanguage?) -> Recognition {
-        localeIdentifier == autoDetect ? .auto(hint: hint) : .fixed(Locale(identifier: localeIdentifier))
+        guard localeIdentifier == autoDetect else { return .fixed(Locale(identifier: localeIdentifier)) }
+        return speechModel == .dictation ? .fixed(Recognition.chineseLocale) : .auto(hint: hint)
     }
 
     static var localeIdentifier: String {
@@ -82,13 +89,14 @@ enum VoiceSettings {
         UserDefaults.standard.set(offloaded, forKey: polishOffloadedKey)
     }
 
-    /// Which recognizer writes the final text. Apple's always runs too: it shows the live text and
-    /// stands in whenever Whisper is not loaded or fails.
+    /// Which recognizer writes the final text. With Whisper, Apple's dictation model runs too: it
+    /// shows the live text and stands in whenever Whisper is not loaded or fails.
     enum SpeechEngine: String, CaseIterable {
-        case apple, whisper
+        case dictation, apple, whisper
 
         var title: String {
             switch self {
+            case .dictation: "Apple Dictation (the F5 model)"
             case .apple: "Apple Speech"
             case .whisper: "Whisper (large-v3-turbo)"
             }
@@ -96,7 +104,20 @@ enum VoiceSettings {
     }
 
     static var speechEngine: SpeechEngine {
-        UserDefaults.standard.string(forKey: speechEngineKey).flatMap(SpeechEngine.init(rawValue:)) ?? .apple
+        UserDefaults.standard.string(forKey: speechEngineKey).flatMap(SpeechEngine.init(rawValue:)) ?? .dictation
+    }
+
+    /// The Apple recognizer that runs, whichever engine writes the final text.
+    static var speechModel: SpeechModel {
+        speechEngine == .apple ? .speech : .dictation
+    }
+
+    static var triggerMode: TriggerMode {
+        UserDefaults.standard.string(forKey: triggerModeKey).flatMap(TriggerMode.init(rawValue:)) ?? .toggle
+    }
+
+    static func setTriggerMode(_ mode: TriggerMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: triggerModeKey)
     }
 
     static func setSpeechEngine(_ engine: SpeechEngine) {
