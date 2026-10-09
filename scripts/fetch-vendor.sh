@@ -2,6 +2,7 @@
 # Fetch the pinned third-party inputs into vendor/ (gitignored). Idempotent.
 #   vendor/librime/dist   prebuilt librime (universal), headers, rime_deployer
 #   vendor/rime-data-src/ Rime schemas/dictionaries (prelude, essay, luna-pinyin, stroke)
+#   vendor/rime-predict/  predict.db, the next-word suggestions for librime-predict
 #   vendor/opencc/        OpenCC conversion data taken from the Homebrew bottle
 set -euo pipefail
 
@@ -9,6 +10,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor"
 LIBRIME_TAG="1.17.0"
 LIBRIME_ASSET="rime-33e7814-macOS-universal.tar.bz2"
+# Next-word suggestion data for the predictor (librime-predict's own release).
+PREDICT_TAG="data-1.0"
 
 # repo -> pinned commit
 RIME_DATA_REPOS=(
@@ -39,6 +42,12 @@ for entry in "${RIME_DATA_REPOS[@]}"; do
   fi
   git -C "$dest" checkout -q "$commit"
 done
+
+if [[ ! -f "$VENDOR/rime-predict/predict.db" ]]; then
+  echo "==> librime-predict data $PREDICT_TAG"
+  mkdir -p "$VENDOR/rime-predict"
+  gh release download "$PREDICT_TAG" --repo rime/librime-predict -p predict.db -D "$VENDOR/rime-predict"
+fi
 
 if [[ ! -f "$VENDOR/opencc/t2s.json" ]]; then
   echo "==> OpenCC data (Homebrew bottle, not installed)"

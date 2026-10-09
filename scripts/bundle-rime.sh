@@ -22,7 +22,7 @@ FRAMEWORKS="$APP/Contents/Frameworks"
 SUPPORT="$APP/Contents/SharedSupport"
 RIME_DATA="$SUPPORT/rime"
 
-if [[ ! -f "$LIBRIME/lib/librime.1.dylib" || ! -d "$SRC/rime-prelude" ]]; then
+if [[ ! -f "$LIBRIME/lib/librime.1.dylib" || ! -d "$SRC/rime-prelude" || ! -f "$ROOT/vendor/rime-predict/predict.db" ]]; then
   echo "error: vendor/ is incomplete; run scripts/fetch-vendor.sh" >&2
   exit 1
 fi
@@ -52,6 +52,8 @@ cp "$SRC/rime-essay/essay.txt" "$RIME_DATA/"
 cp "$SRC/rime-luna-pinyin/luna_pinyin.dict.yaml" "$RIME_DATA/"
 cp "$SRC/rime-luna-pinyin/pinyin.yaml" "$RIME_DATA/"
 cp "$ROOT/Data/rime/typeless_pinyin.schema.yaml" "$RIME_DATA/"
+# Next-word suggestions (predictor in the schema); read from the shared data as is.
+cp "$ROOT/vendor/rime-predict/predict.db" "$RIME_DATA/"
 # Simplified conversion for typeless_pinyin (opencc_config: t2s.json). The config is
 # our own: the Homebrew one targets OpenCC 1.2+, newer than the copy inside librime 1.17.
 cp "$ROOT"/vendor/opencc/{TSPhrases.ocd2,TSCharacters.ocd2} "$RIME_DATA/opencc/"
@@ -89,6 +91,7 @@ for lib in "$FRAMEWORKS/librime.1.dylib" "$FRAMEWORKS"/rime-plugins/*.dylib; do
     esac
   done < <(otool -L "$lib" | grep -E '^[[:space:]]' | awk '{print $1}')
 done
+[[ -f "$RIME_DATA/predict.db" ]] || { echo "error: predict.db is missing" >&2; bad=1; }
 for expected in default.yaml typeless_pinyin.schema.yaml luna_pinyin.table.bin typeless_pinyin.prism.bin; do
   [[ -f "$RIME_DATA/build/$expected" ]] || { echo "error: prebuilt $expected is missing" >&2; bad=1; }
 done

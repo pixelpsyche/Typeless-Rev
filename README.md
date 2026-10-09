@@ -27,6 +27,14 @@ mode" / "Switch to English mode"). Pinyin gives Chinese characters only; all pun
 - **Holding Shift** types capitals as on the native keyboard. In Chinese mode a Shift-letter keeps
   the pinyin typed so far as letters, and pinyin resumes when Shift is released. Shift with a
   punctuation key types its shifted character (`?` `:` `"` `<` `>` …), ASCII as always.
+- **Pinyin help.** Fuzzy spellings work: `zongguo` gives 中国, `cifan` 吃饭, `pinguo` 苹果
+  (zh/z, ch/c, sh/s, en/eng, in/ing, an/ang). Common slips are fixed (`jintain` still offers 今天).
+  After each word, next-word suggestions appear (你好 → 吗 的 啊…): a number key picks one, typing
+  goes on as usual, and Space, punctuation or Backspace dismiss them and do their normal job.
+- **English words in Chinese mode.** When what you typed is not all pinyin (`pinging`, `github`),
+  Space types it as you spelled it, followed by a space, instead of converting the part that reads as
+  pinyin (平 + `ing`). Real pinyin (`ping`, `nihao`) still converts. **Return** always types the
+  letters as spelled, for words that happen to be valid pinyin.
 
 No extra permission is needed for any of this.
 
@@ -161,7 +169,11 @@ list in [roadmap.md](roadmap.md) and the checklist in [SMOKE_TEST.md](SMOKE_TEST
   targets a newer OpenCC than the one compiled into librime 1.17), every ASCII punctuation key
   mapped to itself (a punctuation key typed mid-composition commits the highlighted candidate,
   then the character), and no symbol, emoji, stroke or full-width candidates. The Traditional
-  schema is not shipped.
+  schema is not shipped. Fuzzy pinyin (`fuzz`, so exact spellings rank first) for zh/z, ch/c, sh/s,
+  en/eng, in/ing and an/ang; not n/l, which outranked exact spellings. Common slips are corrected
+  by pinyin.yaml's rules; Rime's keyboard-neighbour corrector is off, because it pushed the right
+  words off the page. Next-word suggestions come from librime-predict with its `predict.db`
+  (fetched by `scripts/fetch-vendor.sh`); `SuggestionKeys` decides which keys may act on them.
 - **Modes.** English is a pass-through: the controller returns every key to the host and Rime
   sees nothing. Rime's own ASCII switch, Shift toggle and Caps Lock handling are not used. The
   中/英 key arrives as Caps Lock `flagsChanged` events, and all of its handling is in

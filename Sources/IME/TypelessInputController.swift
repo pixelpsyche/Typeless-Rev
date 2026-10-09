@@ -143,8 +143,14 @@ final class TypelessInputController: IMKInputController {
             }
             return false
         }
-        // Command shortcuts belong to the host app.
-        if event.modifierFlags.contains(.command) { return false }
+        // Command shortcuts belong to the host app; next-word suggestions do not outlive them.
+        if event.modifierFlags.contains(.command) {
+            if engine.composition(session)?.isSuggestion == true {
+                engine.dismissSuggestions(session)
+                syncUI(client: client)
+            }
+            return false
+        }
         // Holding Shift types capitals, as on the native keyboard, and English with them: the
         // typed letters stay as letters, and Chinese comes back when Shift is released.
         if shiftEnglish { return false }
@@ -153,6 +159,11 @@ final class TypelessInputController: IMKInputController {
             shiftEnglish = true
             Log.ime.info("shift held in Chinese mode: English until Shift is released")
             return false
+        }
+        if event.keyCode == Self.spaceKeyCode, event.modifierFlags.isDisjoint(with: [.shift, .control, .option]),
+            commitTypedWord(client: client)
+        {
+            return true
         }
         // Pinyin is always typed in lower case, whatever the lock says.
         guard
@@ -168,6 +179,24 @@ final class TypelessInputController: IMKInputController {
     }
 
     // MARK: - English / Chinese
+
+    private static let spaceKeyCode: UInt16 = 49
+
+    /// Space on input Rime can only partly read as pinyin ("pinging"): commits the letters as
+    /// typed, then the space, instead of converting a prefix and leaving the rest composing
+    /// (`UnconvertedTail`). Returns false when Space should go to Rime as usual.
+    private func commitTypedWord(client: IMKTextInput) -> Bool {
+        guard let composition = engine.composition(session),
+            UnconvertedTail.spaceCommitsLetters(
+                preedit: composition.preedit, selection: composition.selection, caret: composition.caret),
+            let raw = engine.flushRawInput(session)
+        else { return false }
+        Log.ime.info("space on input that is not pinyin: committed as typed")
+        client.insertText(raw + " ", replacementRange: Self.notFound)
+        hasMarkedText = false
+        syncUI(client: client)
+        return true
+    }
 
     private static func isShiftedLetter(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags
@@ -327,6 +356,10 @@ final class TypelessInputController: IMKInputController {
     private func beginVoice(client: IMKTextInput, toggled: Bool = false) {
         // Dictating over a Rime composition would mix the two; the user can commit first.
         guard voice == nil, !hasMarkedText else { return }
+        if engine.hasSession(session) {
+            engine.dismissSuggestions(session)
+            CandidatePanel.shared.hide()
+        }
         // Never listen while a password field has focus.
         guard !SecureInput.isActive else {
             CandidatePanel.shared.presentTip("Voice is off in password fields.", anchor: caretRect(client), duration: 2)
@@ -586,7 +619,12 @@ final class TypelessInputController: IMKInputController {
             return
         }
 
-        showMarkedText(composition, client: client)
+        // Next-word suggestions are only the candidate panel: nothing typed, nothing marked.
+        if composition.isSuggestion {
+            clearMarkedText(client)
+        } else {
+            showMarkedText(composition, client: client)
+        }
         showCandidates(composition, client: client)
     }
 

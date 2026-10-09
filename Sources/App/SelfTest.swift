@@ -87,7 +87,57 @@ enum SelfTest {
         if let index = candidates.firstIndex(of: "你好") {
             check("selecting a candidate succeeds", engine.selectCandidateOnCurrentPage(session, index: index))
             check("selection commits 你好", engine.takeCommit(session) == "你好")
-            check("composition ends after commit", engine.composition(session) == nil)
+            // What remains are next-word suggestions, not typed input.
+            let after = engine.composition(session)
+            check("only suggestions remain after commit", after == nil || after?.isSuggestion == true,
+                after?.preedit ?? "none")
+        }
+
+        // Next-word suggestions: a number picks one; Space and punctuation dismiss them and do
+        // their usual job, never committing a suggestion; Escape only dismisses them.
+        func commitNihao() {
+            _ = engine.takeCommit(session)
+            type("nihao")
+            _ = press(keyCode: 49, " ")
+            _ = engine.takeCommit(session)
+        }
+        commitNihao()
+        let suggestions = engine.composition(session)
+        check("a commit brings next-word suggestions", suggestions?.isSuggestion == true && suggestions?.candidates.isEmpty == false,
+            suggestions?.candidates.map(\.text).joined(separator: " ") ?? "none")
+        if let first = suggestions?.candidates.first?.text {
+            _ = press(keyCode: 18, "1")
+            let picked = engine.takeCommit(session)
+            check("1 picks the first suggestion", picked == first, picked ?? "none")
+        }
+        commitNihao()
+        let spaceConsumed = press(keyCode: 49, " ")
+        check("space dismisses suggestions and reaches the app", !spaceConsumed && engine.composition(session) == nil
+            && engine.takeCommit(session) == nil)
+        commitNihao()
+        _ = press(keyCode: 43, ",")
+        let comma = engine.takeCommit(session)
+        check("punctuation dismisses suggestions, then types itself", comma == ",", comma ?? "none")
+        commitNihao()
+        check("escape dismisses suggestions", press(keyCode: 53, "\u{1b}") && engine.composition(session) == nil)
+        commitNihao()
+        type("ma")
+        let typed = engine.composition(session)
+        check("a letter starts the next pinyin", typed?.isSuggestion == false && typed?.preedit == "ma", typed?.preedit ?? "none")
+        _ = press(keyCode: 53, "\u{1b}")
+        commitNihao()
+        check("flushing leaves no suggestions behind", engine.flushRawInput(session) == nil && engine.composition(session) == nil)
+
+        // Fuzzy pinyin (zh/z, ch/c, sh/s, en/eng, in/ing, an/ang), ranked below exact spellings,
+        // and common slips corrected.
+        for (input, expected) in [("zongguo", "中国"), ("cifan", "吃饭"), ("sihou", "时候"), ("pinguo", "苹果"),
+            ("nihai", "你还"), ("women", "我们"), ("laoshi", "老师"), ("jintain", "今天"), ("zhonguo", "中国")]
+        {
+            type(input)
+            let top = engine.composition(session)?.candidates.prefix(input == "jintain" || input == "zhonguo" ? 3 : 1)
+                .map(\.text) ?? []
+            check("'\(input)' offers \(expected)", top.contains(expected), top.joined(separator: " "))
+            _ = press(keyCode: 53, "\u{1b}")
         }
 
         // Space commits the highlighted candidate.
@@ -112,6 +162,18 @@ enum SelfTest {
         _ = press(keyCode: 36, "\r")
         let raw = engine.takeCommit(session)
         check("return commits the raw input", raw == "ni", raw ?? "none")
+
+        // An English word Rime reads only partly as pinyin: Space commits it as typed.
+        for (input, isWord) in [("pinging", true), ("github", true), ("ping", false), ("nihao", false), ("nihaom", false)] {
+            type(input)
+            let c = engine.composition(session)
+            let letters = c.map {
+                UnconvertedTail.spaceCommitsLetters(preedit: $0.preedit, selection: $0.selection, caret: $0.caret)
+            }
+            check("space on '\(input)' \(isWord ? "commits the letters" : "converts")", letters == isWord,
+                c.map { "\($0.preedit), selection \($0.selection.location)+\($0.selection.length)" } ?? "none")
+            _ = press(keyCode: 53, "\u{1b}")
+        }
 
         // Chinese characters with ASCII punctuation. A punctuation key typed while composing
         // commits the highlighted candidate first.

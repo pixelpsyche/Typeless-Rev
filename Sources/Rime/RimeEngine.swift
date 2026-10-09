@@ -16,6 +16,8 @@ struct RimeComposition {
     let highlighted: Int
     let pageNo: Int
     let isLastPage: Bool
+    /// Next-word suggestions after a commit: nothing typed, so no preedit, only candidates.
+    var isSuggestion: Bool { preedit.isEmpty }
 }
 
 /// Swift wrapper over the librime C API. Main thread only, except that deployment
@@ -148,9 +150,22 @@ final class RimeEngine {
 
     // MARK: - Input
 
-    /// Returns true when librime consumed the key.
+    /// Returns true when librime consumed the key. A key that has no business with next-word
+    /// suggestions dismisses them first (`SuggestionKeys`), then goes to Rime as usual.
     func process(_ session: UInt, key: RimeKeyEvent) -> Bool {
-        rime.process_key!(session, key.keycode, key.mask) != 0
+        if let suggestions = composition(session), suggestions.isSuggestion,
+            !SuggestionKeys.reachSuggestions(key, count: suggestions.candidates.count)
+        {
+            dismissSuggestions(session)
+        }
+        return rime.process_key!(session, key.keycode, key.mask) != 0
+    }
+
+    /// Takes next-word suggestions off the screen, if there are any. Escape is how the predictor
+    /// is told: it clears them and does not suggest again until something new is committed.
+    func dismissSuggestions(_ session: UInt) {
+        guard composition(session)?.isSuggestion == true else { return }
+        _ = rime.process_key!(session, 0xff1b, 0)
     }
 
     /// Ends the composition and returns the letters the user typed ("nihao"), for
@@ -159,6 +174,8 @@ final class RimeEngine {
     func flushRawInput(_ session: UInt) -> String? {
         let raw = rime.get_input!(session).map { String(cString: $0) } ?? ""
         rime.clear_composition!(session)
+        // Clearing counts as a change the predictor answers with suggestions for the last commit.
+        dismissSuggestions(session)
         return raw.isEmpty ? nil : raw
     }
 
@@ -177,15 +194,17 @@ final class RimeEngine {
         return commit.text.map { String(cString: $0) }
     }
 
-    /// The current composition, or nil when the user isn't composing.
+    /// The current composition, or nil when the user isn't composing. Next-word suggestions
+    /// count as a composition with an empty preedit.
     func composition(_ session: UInt) -> RimeComposition? {
         var ctx = RimeContext()
         ctx.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
         guard rime.get_context!(session, &ctx) != 0 else { return nil }
         defer { _ = rime.free_context!(&ctx) }
-        guard ctx.composition.length > 0, let rawPreedit = ctx.composition.preedit else { return nil }
+        let typed = ctx.composition.length > 0 ? ctx.composition.preedit.map { String(cString: $0) } : nil
+        guard typed != nil || ctx.menu.num_candidates > 0 else { return nil }
 
-        let preedit = String(cString: rawPreedit)
+        let preedit = typed ?? ""
         let selStart = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_start), in: preedit)
         let selEnd = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_end), in: preedit)
         let caret = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.cursor_pos), in: preedit)
