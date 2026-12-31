@@ -1,8 +1,8 @@
 import AppKit
 import CadenceCore
 
-/// The small floating pill near the caret while dictating, transcribing, or delegating refinement
-/// to a local CLI agent. Never takes focus, ignores mouse events, and hides when idle.
+/// The small floating pill near the caret while dictating or refining speech
+/// (via local MLX or an optional CLI agent). Never takes focus, ignores mouse events, and hides when idle.
 final class VoiceHUD {
     static let shared = VoiceHUD()
 
@@ -75,11 +75,8 @@ private final class HUDContentView: NSView {
             case .listening:
                 text = "Listening"
                 platter.tintColor = NSColor.systemRed.withAlphaComponent(0.35)
-            case .transcribing:
-                text = "Transcribing"
-                platter.tintColor = NSColor.systemTeal.withAlphaComponent(0.28)
-            case .refining(let backend):
-                text = "Refining · \(backend.shortName)"
+            case .refining(let label):
+                text = "Refining · \(label)"
                 platter.tintColor = NSColor.systemTeal.withAlphaComponent(0.32)
             }
             indicator.phase = phase

@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main.bundleIdentifier)
+        MLXCrashGuard.shared.recoverFromPreviousRun()
         statusMenu.install()
         RimeEngine.shared.start(.app)
         MemoryGovernor.shared.start()

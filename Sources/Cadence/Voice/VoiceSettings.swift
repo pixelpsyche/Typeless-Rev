@@ -19,7 +19,13 @@ enum VoiceSettings {
     static let triggerModeKey = "triggerMode"
     static let speechEngineKey = "speechEngine"
     static let autoDowngradeKey = "autoDowngrade"
-    static let whisperOffloadedKey = "whisperOffloaded"
+
+    static let refinementEngineKey = "refinementEngine"
+    static let mlxModelKey = "mlxModel"
+    static let mlxOffloadedKey = "mlxOffloaded"
+    static let mlxIdleUnloadMinutesKey = "mlxIdleUnloadMinutes"
+    static let mlxCrashesKey = "mlxCrashes"
+    static let mlxDisabledByCrashKey = "mlxDisabledByCrash"
 
     static let agentBackendKey = "agentBackend"
     static let refineModeKey = "refineMode"
@@ -29,6 +35,15 @@ enum VoiceSettings {
     static let autoSpaceCNENKey = "autoSpaceCNEN"
     static let fuzzyPinyinKey = "fuzzyPinyin"
     static let pinyinPredictionKey = "pinyinPrediction"
+
+    /// Choices for automatic MLX model unload after idle (`0` = never).
+    static let idleUnloadChoices: [(minutes: Int, title: String)] = [
+        (0, "Never"),
+        (2, "After 2 Minutes"),
+        (5, "After 5 Minutes"),
+        (15, "After 15 Minutes"),
+        (30, "After 30 Minutes"),
+    ]
 
     /// Toggle mode ends an utterance after this long without speech.
     static let toggleSilenceTimeout: Duration = .seconds(30)
@@ -64,16 +79,14 @@ enum VoiceSettings {
         UserDefaults.standard.set(mode.rawValue, forKey: triggerModeKey)
     }
 
-    /// Which recognizer writes the final text. With Whisper, Apple's recognizer runs alongside it
-    /// to show live marked text and fall back if Whisper is not loaded or times out.
+    /// Apple native on-device speech engines (no third-party ASR loaded in-process).
     enum SpeechEngine: String, CaseIterable {
-        case dictation, apple, whisper
+        case dictation, apple
 
         var title: String {
             switch self {
             case .dictation: return "Apple Dictation (F5)"
             case .apple: return "Apple Speech"
-            case .whisper: return "Whisper (large-v3-turbo)"
             }
         }
     }
@@ -86,17 +99,9 @@ enum VoiceSettings {
         UserDefaults.standard.set(engine.rawValue, forKey: speechEngineKey)
     }
 
-    /// The Apple recognizer that runs, whichever engine writes the final text.
+    /// The Apple recognizer that runs for voice dictation.
     static var speechModel: SpeechModel {
         speechEngine == .apple ? .speech : .dictation
-    }
-
-    static var whisperOffloaded: Bool {
-        UserDefaults.standard.bool(forKey: whisperOffloadedKey)
-    }
-
-    static func setWhisperOffloaded(_ offloaded: Bool) {
-        UserDefaults.standard.set(offloaded, forKey: whisperOffloadedKey)
     }
 
     static var autoDowngrade: Bool {
@@ -105,6 +110,62 @@ enum VoiceSettings {
 
     static func setAutoDowngrade(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: autoDowngradeKey)
+    }
+
+    // MARK: - Refinement Engine & Local MLX
+
+    static var refinementEngine: RefinementEngine {
+        UserDefaults.standard.string(forKey: refinementEngineKey).flatMap(RefinementEngine.init(rawValue:))
+            ?? .localMLX
+    }
+
+    static func setRefinementEngine(_ engine: RefinementEngine) {
+        UserDefaults.standard.set(engine.rawValue, forKey: refinementEngineKey)
+    }
+
+    static var mlxModel: LocalMLXModel {
+        UserDefaults.standard.string(forKey: mlxModelKey).flatMap(LocalMLXModel.init(rawValue:))
+            ?? LocalMLXModel.defaultModel
+    }
+
+    static func setMLXModel(_ model: LocalMLXModel) {
+        UserDefaults.standard.set(model.rawValue, forKey: mlxModelKey)
+    }
+
+    static var mlxOffloaded: Bool {
+        UserDefaults.standard.bool(forKey: mlxOffloadedKey)
+    }
+
+    static func setMLXOffloaded(_ offloaded: Bool) {
+        UserDefaults.standard.set(offloaded, forKey: mlxOffloadedKey)
+    }
+
+    /// Idle minutes before automatically unloading MLX weights and clearing GPU cache (`0` = never).
+    static var mlxIdleUnloadMinutes: Int {
+        guard let stored = UserDefaults.standard.object(forKey: mlxIdleUnloadMinutesKey) as? Int else {
+            return 5
+        }
+        return max(0, stored)
+    }
+
+    static func setMLXIdleUnloadMinutes(_ minutes: Int) {
+        UserDefaults.standard.set(max(0, minutes), forKey: mlxIdleUnloadMinutesKey)
+    }
+
+    static var mlxCrashes: Int {
+        UserDefaults.standard.integer(forKey: mlxCrashesKey)
+    }
+
+    static func setMLXCrashes(_ count: Int) {
+        UserDefaults.standard.set(max(0, count), forKey: mlxCrashesKey)
+    }
+
+    static var mlxDisabledByCrash: Bool {
+        UserDefaults.standard.bool(forKey: mlxDisabledByCrashKey)
+    }
+
+    static func setMLXDisabledByCrash(_ disabled: Bool) {
+        UserDefaults.standard.set(disabled, forKey: mlxDisabledByCrashKey)
     }
 
     // MARK: - External CLI Agent Refinement

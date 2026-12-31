@@ -19,6 +19,12 @@ enum UISelfTest {
             VoiceSettings.localeKey,
             VoiceSettings.pushToTalkKeyKey,
             VoiceSettings.speechEngineKey,
+            VoiceSettings.refinementEngineKey,
+            VoiceSettings.mlxModelKey,
+            VoiceSettings.mlxOffloadedKey,
+            VoiceSettings.mlxIdleUnloadMinutesKey,
+            VoiceSettings.mlxCrashesKey,
+            VoiceSettings.mlxDisabledByCrashKey,
             VoiceSettings.agentBackendKey,
             VoiceSettings.refineModeKey,
             VoiceSettings.modeSwitchKeyKey,
@@ -32,6 +38,13 @@ enum UISelfTest {
         let saved = keys.map { defaults.object(forKey: $0) }
         defer { zip(keys, saved).forEach { defaults.set($1, forKey: $0) } }
         keys.forEach { defaults.removeObject(forKey: $0) }
+
+        // MARK: SpeechEngine policy (Apple native only, no Whisper)
+        check(
+            "SpeechEngine only contains Apple native engines",
+            VoiceSettings.SpeechEngine.allCases == [.dictation, .apple],
+            VoiceSettings.SpeechEngine.allCases.map(\.rawValue).joined(separator: ", "))
+        check("SpeechEngine defaults to Apple Dictation", VoiceSettings.speechEngine == .dictation)
 
         // MARK: menu
         let status = StatusMenu()
@@ -47,8 +60,12 @@ enum UISelfTest {
             "Push-to-Talk Key",
             "Speech Language",
             "Speech Engine",
-            "Refine Backend",
+            "Refinement Engine",
             "Refine Mode",
+            "Local MLX Model",
+            "Unload MLX When Idle",
+            "Auto-Downgrade Under Memory Pressure",
+            "External CLI Backend",
             "Switch Mode (English / 中文)",
             "Language Switch Key",
             "Input Mode Memory",
@@ -65,15 +82,16 @@ enum UISelfTest {
             check("menu has \"\(expected)\"", titles.contains(expected))
         }
 
+        check("menu has no Whisper entry", !titles.contains { $0.localizedCaseInsensitiveContains("whisper") })
         check("menu has a microphone entry", titles.contains { $0.hasPrefix("Microphone:") })
         check("menu has a speech data entry", titles.contains { $0.hasPrefix("Speech Data:") })
-        check("menu has an agents status entry", titles.contains { $0.hasPrefix("Agents:") })
-        check("menu has a Whisper model entry", status.menu.items.first { $0.title == "Whisper Model" }?.subtitle != nil)
+        check("menu has a CLI agents status entry", titles.contains { $0.hasPrefix("CLI Agents:") })
+        check("menu has a Local MLX Model subtitle", status.menu.items.first { $0.title == "Local MLX Model" }?.subtitle != nil)
 
         let headers = status.menu.items.filter(\.isSectionHeader).map(\.title)
         check(
             "menu is grouped into Cadence sections",
-            headers == ["Setup", "Speech Recognition", "Agent Refinement", "Bilingual Typing"],
+            headers == ["Setup", "Speech Recognition", "Text Refinement", "Bilingual Typing"],
             headers.joined(separator: ", "))
         check("submenu entries are enabled", status.menu.items.filter { $0.submenu != nil }.allSatisfy(\.isEnabled))
         check("Redeploy is off until Rime is running", status.menu.items.first { $0.title == "Redeploy Rime" }?.isEnabled == false)
@@ -84,9 +102,17 @@ enum UISelfTest {
             NSApp.sendAction(action, to: item.target, from: item)
         }
 
-        // Agent backend & refine mode selections.
+        // Refinement engine, MLX idle unload, CLI backend, and refine mode selections.
+        check("refinement engine defaults to Local MLX", VoiceSettings.refinementEngine == .localMLX)
+        click(item("Refinement Engine")?.submenu?.items.first { $0.representedObject as? String == RefinementEngine.externalCLI.rawValue })
+        check("choosing External CLI saves refinement engine", VoiceSettings.refinementEngine == .externalCLI)
+
+        check("MLX idle unload defaults to 5 minutes", VoiceSettings.mlxIdleUnloadMinutes == 5)
+        click(item("Unload MLX When Idle")?.submenu?.items.first { $0.representedObject as? String == "15" })
+        check("choosing 15 min idle unload saves setting", VoiceSettings.mlxIdleUnloadMinutes == 15)
+
         check("agent backend defaults to Auto", VoiceSettings.agentBackend == .auto)
-        click(item("Refine Backend")?.submenu?.items.first { $0.representedObject as? String == AgentBackend.claude.rawValue })
+        click(item("External CLI Backend")?.submenu?.items.first { $0.representedObject as? String == AgentBackend.claude.rawValue })
         check("choosing Claude saves backend", VoiceSettings.agentBackend == .claude)
 
         click(item("Refine Mode")?.submenu?.items.first { $0.representedObject as? String == RefineMode.correct.rawValue })
@@ -137,7 +163,10 @@ enum UISelfTest {
         check("listening tints icon red", status.statusItem.button?.contentTintColor == .systemRed)
         status.menuNeedsUpdate(status.menu)
         check("menu says Listening…", status.menu.items.first?.title == "Listening…")
-        VoiceStatus.phase = .refining(.claude)
+        VoiceStatus.phase = .refining("MLX")
+        status.menuNeedsUpdate(status.menu)
+        check("menu says Refining with MLX…", status.menu.items.first?.title == "Refining with MLX…")
+        VoiceStatus.phase = .refining("Claude")
         status.menuNeedsUpdate(status.menu)
         check("menu says Refining with Claude…", status.menu.items.first?.title == "Refining with Claude…")
         VoiceStatus.phase = .idle
@@ -153,10 +182,10 @@ enum UISelfTest {
         check("HUD uses two layers of clear Liquid Glass", VoiceHUD.shared.usesGlass)
         VoiceHUD.shared.setLevel(0.8)
 
-        VoiceHUD.shared.show(.transcribing, anchor: caret)
-        check("HUD shows Transcribing state", VoiceHUD.shared.isVisible && VoiceHUD.shared.labelText == "Transcribing")
+        VoiceHUD.shared.show(.refining("MLX"), anchor: caret)
+        check("HUD shows Refining · MLX state", VoiceHUD.shared.isVisible && VoiceHUD.shared.labelText == "Refining · MLX")
 
-        VoiceHUD.shared.show(.refining(.claude), anchor: caret)
+        VoiceHUD.shared.show(.refining("Claude"), anchor: caret)
         check("HUD shows Refining · Claude state", VoiceHUD.shared.isVisible && VoiceHUD.shared.labelText == "Refining · Claude")
 
         VoiceHUD.shared.hide()

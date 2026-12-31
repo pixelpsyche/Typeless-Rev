@@ -55,23 +55,6 @@ final class BufferConverter {
     }
 }
 
-/// A 16 kHz mono copy of what the microphone hears, for Whisper. Appended on the audio thread.
-final class SampleRecorder: @unchecked Sendable {
-    static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
-
-    private let lock = NSLock()
-    private var samples: [Float] = []
-    private let converter = BufferConverter(target: SampleRecorder.format)
-
-    func append(_ buffer: AVAudioPCMBuffer) {
-        guard let converted = converter.convert(buffer), let data = converted.floatChannelData?[0] else { return }
-        let chunk = UnsafeBufferPointer(start: data, count: Int(converted.frameLength))
-        lock.withLock { samples.append(contentsOf: chunk) }
-    }
-
-    var recorded: [Float] { lock.withLock { samples } }
-}
-
 /// Live microphone capture through `AVAudioEngine`.
 ///
 /// One engine serves every utterance: voice processing (echo cancellation, noise suppression and
@@ -80,8 +63,6 @@ final class SampleRecorder: @unchecked Sendable {
 final class MicrophoneFeed: AudioFeed {
     var onLevel: ((Float) -> Void)?
     let isLive = true
-    /// Also gets every buffer, when set before `start`.
-    var recorder: SampleRecorder?
 
     nonisolated(unsafe) private static var engine = AVAudioEngine()
     nonisolated(unsafe) private static var voiceProcessing = false
@@ -113,12 +94,10 @@ final class MicrophoneFeed: AudioFeed {
         guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.noInputDevice }
 
         Log.ime.info("microphone format: \(format.description, privacy: .public)")
-        let recorder = recorder
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             // Voice processing delivers several channels (7 on a MacBook) with the cleaned-up voice
             // in the first; a converter cannot mix those down. Only the first goes on.
             guard let self, let mono = Self.firstChannel(of: buffer) else { return }
-            recorder?.append(mono)
             if let channel = mono.floatChannelData?[0] {
                 let rms = AudioLevel.rms(UnsafeBufferPointer(start: channel, count: Int(mono.frameLength)))
                 self.onLevel?(AudioLevel.meter(rms: rms))

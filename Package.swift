@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.1
 import PackageDescription
 
 let packageDir = Context.packageDirectory
@@ -13,7 +13,8 @@ let package = Package(
         .library(name: "CadenceCore", targets: ["CadenceCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/WhisperKit", from: "1.1.0"),
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", from: "3.33.0", traits: []),
+        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.4"),
     ],
     targets: [
         .target(
@@ -36,7 +37,9 @@ let package = Package(
             dependencies: [
                 "CadenceCore",
                 "CLibrime",
-                .product(name: "WhisperKit", package: "WhisperKit"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
             ],
             path: "Sources/Cadence",
             swiftSettings: [

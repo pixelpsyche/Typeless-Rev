@@ -97,10 +97,13 @@ if ! DYLD_LIBRARY_PATH="$LIBRIME/lib" "$LIBRIME/bin/rime_deployer" \
 fi
 
 # --- signing -----------------------------------------------------------------
-# Nested code first (any resource bundles, plugins, librime), then the app bundle.
+# Nested code first (structured resource bundles, plugins, librime), then the app bundle.
+# Flat SwiftPM resource bundles without Info.plist are sealed automatically by signing $APP.
 shopt -s nullglob
 for bundle in "$APP/Contents/Resources"/*.bundle; do
-  sign "$bundle"
+  if [[ -f "$bundle/Contents/Info.plist" || -f "$bundle/Info.plist" ]]; then
+    sign "$bundle"
+  fi
 done
 shopt -u nullglob
 sign "$FRAMEWORKS"/rime-plugins/*.dylib

@@ -2,8 +2,8 @@
 # Run the Swift Testing suite, build Cadence.app, and run headless self-tests.
 #
 #   SPEECH=1 scripts/selftest.sh    also run the speech pipeline self-test (downloads speech models on first run)
+#   MLX=1    scripts/selftest.sh    also run the local MLX GPU refinement self-test (downloads qwen3-0.6b on first run)
 #   AGENT=1  scripts/selftest.sh    also live-check local CLI agents (claude / codex / agy)
-#   WHISPER=1 scripts/selftest.sh   also run the WhisperKit self-test (downloads Whisper model on first run)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,12 +33,12 @@ if [[ "${SPEECH:-0}" == 1 ]]; then
   "$APP/Contents/MacOS/Cadence" --selftest-speech
 fi
 
+if [[ "${MLX:-0}" == 1 ]]; then
+  echo "==> local MLX self-test"
+  "$APP/Contents/MacOS/Cadence" --selftest-mlx
+fi
+
 if [[ "${AGENT:-0}" == 1 ]]; then
   echo "==> agent CLI self-test"
   "$APP/Contents/MacOS/Cadence" --selftest-agent
-fi
-
-if [[ "${WHISPER:-0}" == 1 ]]; then
-  echo "==> whisper self-test"
-  "$APP/Contents/MacOS/Cadence" --selftest-whisper
 fi

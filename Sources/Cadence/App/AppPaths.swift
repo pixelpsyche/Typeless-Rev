@@ -28,13 +28,22 @@ enum AppPaths {
         return appSupportDir.appendingPathComponent("Rime")
     }
 
-    /// The Whisper speech model and its tokenizer, downloaded from the menu.
-    /// `CADENCE_WHISPER_DIR` redirects it.
-    static var whisperDir: URL {
-        if let override = ProcessInfo.processInfo.environment["CADENCE_WHISPER_DIR"] {
+    /// Local MLX 4-bit refinement models, downloaded from the menu or `--install-mlx-model`.
+    /// `CADENCE_MLX_DIR` redirects the base directory for self-tests and isolated runs.
+    static var mlxModelsDir: URL {
+        if let override = ProcessInfo.processInfo.environment["CADENCE_MLX_DIR"] {
             return URL(fileURLWithPath: override)
         }
-        return appSupportDir.appendingPathComponent("Models/whisper")
+        return appSupportDir.appendingPathComponent("Models/mlx")
+    }
+
+    static func mlxModelDir(for model: LocalMLXModel) -> URL {
+        mlxModelsDir.appendingPathComponent(model.folderName)
+    }
+
+    /// Marker file written while MLX is loading or generating so repeated native crashes disable MLX.
+    static var mlxCrashMarker: URL {
+        appSupportDir.appendingPathComponent("mlx-active")
     }
 
     /// User-editable list of custom vocabulary hints for speech recognition (one term per line).

@@ -4,19 +4,24 @@
 #   vendor/rime-data-src/  Rime schemas/dictionaries/lua filters (prelude, rime-ice)
 #   vendor/rime-predict/   predict-zhs.db, Simplified Chinese next-word prediction
 #   vendor/rime-octagram/  zh-hans-t-essay-bgw.gram, Simplified Chinese word bigram LM
+#   vendor/mlx/            prebuilt mlx.metallib matching mlx-swift's vendored mlx version
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor"
 LIBRIME_TAG="1.17.0"
 LIBRIME_ASSET="rime-33e7814-macOS-universal.tar.bz2"
-
 PREDICT_REPO="kenspc/rime-predict-zh"
 PREDICT_TAG="v1.1.0"
 PREDICT_ASSET="predict-zhs.db"
 
 OCTAGRAM_COMMIT="f8ce3b534733e489a8470a7c2adf5a154e8ea069"
 OCTAGRAM_FILE="zh-hans-t-essay-bgw.gram"
+
+# Matches mlx v0.32.5 vendored in mlx-swift 0.33.1 (Source/Cmlx/mlx/mlx/version.h).
+MLX_METAL_VERSION="0.32.5-macosx_26_0_arm64"
+MLX_METAL_URL="https://files.pythonhosted.org/packages/e7/a3/d8420d6f61fb704fd14be453eb1993baa01310155783c128739db3d7acd7/mlx_metal-0.32.5-py3-none-macosx_26_0_arm64.whl"
+MLX_METAL_SHA256="b63657c86bcdce634536717b2415464da7b944ef09134cb96e90b3dc8ad043eb"
 
 RIME_DATA_REPOS=(
   "rime-prelude 082425e"
@@ -105,4 +110,24 @@ if [[ ! -s "$OCTAGRAM_DIR/$OCTAGRAM_FILE" || "$(cat "$OCTAGRAM_STAMP" 2>/dev/nul
   printf '%s\n' "$OCTAGRAM_COMMIT" >"$OCTAGRAM_STAMP"
 fi
 
-echo "vendor ready: $(grep -m1 '^librime ' "$VENDOR/librime/version-info.txt") (release $LIBRIME_TAG)"
+MLX_STAMP="$VENDOR/mlx/.version"
+if [[ ! -f "$VENDOR/mlx/mlx.metallib" || "$(cat "$MLX_STAMP" 2>/dev/null || true)" != "$MLX_METAL_VERSION" ]]; then
+  echo "==> mlx-metal $MLX_METAL_VERSION (prebuilt mlx.metallib)"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  whl="$tmp/mlx_metal.whl"
+  curl -fsSL --retry 3 --retry-delay 2 "$MLX_METAL_URL" -o "$whl"
+  actual_sha="$(shasum -a 256 "$whl" | awk '{print $1}')"
+  if [[ "$actual_sha" != "$MLX_METAL_SHA256" ]]; then
+    echo "error: mlx-metal SHA-256 mismatch (expected $MLX_METAL_SHA256, got $actual_sha)" >&2
+    exit 1
+  fi
+  mkdir -p "$VENDOR/mlx"
+  unzip -p "$whl" "mlx/lib/mlx.metallib" >"$tmp/mlx.metallib"
+  mv "$tmp/mlx.metallib" "$VENDOR/mlx/mlx.metallib"
+  printf '%s\n' "$MLX_METAL_VERSION" >"$MLX_STAMP"
+  rm -rf "$tmp"
+  trap - EXIT
+fi
+
+echo "vendor ready: $(grep -m1 '^librime ' "$VENDOR/librime/version-info.txt") (release $LIBRIME_TAG), mlx-metal $MLX_METAL_VERSION"

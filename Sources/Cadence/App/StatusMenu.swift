@@ -1,12 +1,12 @@
 import CadenceCore
 import Cocoa
 
-/// The menu bar icon: Cadence's sole control surface. Rebuilt dynamically on open.
+/// The menu bar icon: Cadence's control surface. Rebuilt dynamically on open.
 final class StatusMenu: NSObject, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let menu = NSMenu()
     private let engine = RimeEngine.shared
-    private var whisperItem: NSMenuItem?
+    private var mlxItem: NSMenuItem?
     private var speechDataReady: Bool?
     private var speechDataFailed = false
 
@@ -22,7 +22,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(stateChanged), name: .inputModeChanged, object: nil)
         NotificationCenter.default.addObserver(
-            self, selector: #selector(whisperChanged), name: .whisperChanged, object: nil)
+            self, selector: #selector(mlxChanged), name: .mlxModelChanged, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(stateChanged), name: .memoryTierChanged, object: nil)
         NotificationCenter.default.addObserver(
@@ -36,17 +36,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         refreshIcon()
     }
 
-    @objc private func whisperChanged() {
-        guard let whisperItem else { return }
-        whisperItem.subtitle = whisperStatus()
-        whisperItem.submenu = whisperSubmenu()
+    @objc private func mlxChanged() {
+        guard let mlxItem else { return }
+        mlxItem.subtitle = mlxStatus()
+        mlxItem.submenu = mlxSubmenu()
     }
 
     private func refreshIcon() {
         let (symbol, tint): (String, NSColor?) =
             switch VoiceStatus.phase {
             case .listening: ("mic.fill", .systemRed)
-            case .transcribing: ("waveform", .systemTeal)
             case .refining: ("sparkles", .systemTeal)
             case .idle where engine.state == .failed: ("exclamationmark.triangle", nil)
             case .idle: ("mic", nil)
@@ -62,14 +61,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         refreshSpeechData()
+        MLXModelInstaller.shared.refresh()
         Task { await AgentRefiner.shared.refreshAvailability() }
 
         let (statusTitle, statusSymbol) = statusText()
         add(statusTitle, enabled: false, symbol: statusSymbol)
         if let note = memoryNote() {
             add(note, enabled: false, symbol: "memorychip")
-        } else if VoiceSettings.speechEngine == .whisper, let reason = whisperFallbackReason() {
-            add("Using Apple speech: Whisper \(reason)", enabled: false, symbol: "info.circle")
+        } else if VoiceSettings.mlxDisabledByCrash {
+            let item = add("Local MLX paused after crash", #selector(reenableMLXAfterCrash), symbol: "exclamationmark.triangle")
+            item.subtitle = "Re-enable"
+        } else if VoiceSettings.refinementEngine == .localMLX, let reason = mlxFallbackReason() {
+            add("Raw speech: Local MLX \(reason)", enabled: false, symbol: "info.circle")
         }
 
         section("Setup")
@@ -91,23 +94,35 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             "Speech Engine", symbol: "waveform", #selector(selectEngine(_:)),
             VoiceSettings.SpeechEngine.allCases.map { ($0.rawValue, $0.title) },
             selected: VoiceSettings.speechEngine.rawValue)
-        let whisper = add("Whisper Model", symbol: "waveform.badge.mic")
-        whisper.isEnabled = true
-        whisper.submenu = whisperSubmenu()
-        whisper.subtitle = whisperStatus()
-        whisperItem = whisper
+
+        section("Text Refinement")
+        addChoices(
+            "Refinement Engine", symbol: "sparkles", #selector(selectRefinementEngine(_:)),
+            RefinementEngine.allCases.map { ($0.rawValue, $0.title) },
+            selected: VoiceSettings.refinementEngine.rawValue)
+        addChoices(
+            "Refine Mode", symbol: "wand.and.stars", #selector(selectRefineMode(_:)),
+            RefineMode.allCases.map { ($0.rawValue, $0.title) },
+            selected: VoiceSettings.refineMode.rawValue)
+
+        let mlx = add("Local MLX Model", symbol: "cpu")
+        mlx.isEnabled = true
+        mlx.subtitle = mlxStatus()
+        mlx.submenu = mlxSubmenu()
+        mlxItem = mlx
+
+        addChoices(
+            "Unload MLX When Idle", symbol: "clock.arrow.circlepath", #selector(selectIdleUnload(_:)),
+            VoiceSettings.idleUnloadChoices.map { (String($0.minutes), $0.title) },
+            selected: String(VoiceSettings.mlxIdleUnloadMinutes))
+
         let downgrade = add(
             "Auto-Downgrade Under Memory Pressure",
             #selector(toggleAutoDowngrade),
             symbol: "gauge.with.dots.needle.33percent")
         downgrade.state = VoiceSettings.autoDowngrade ? .on : .off
 
-        section("Agent Refinement")
         addAgentBackendMenu()
-        addChoices(
-            "Refine Mode", symbol: "wand.and.stars", #selector(selectRefineMode(_:)),
-            RefineMode.allCases.map { ($0.rawValue, $0.title) },
-            selected: VoiceSettings.refineMode.rawValue)
         add(detectedAgentsSummary(), enabled: false, symbol: "terminal")
 
         section("Bilingual Typing")
@@ -182,7 +197,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func addAgentBackendMenu() {
         let available = AgentRefiner.available.isEmpty ? AgentRefiner.discoverSync() : AgentRefiner.available
         let selected = VoiceSettings.agentBackend
-        let parent = add("Refine Backend", symbol: "sparkles")
+        let parent = add("External CLI Backend", symbol: "terminal")
         parent.isEnabled = true
         if selected == .auto, let resolved = AgentCLI.pickAutoBackend(available: available) {
             parent.subtitle = "Auto (\(resolved.0.shortName))"
@@ -209,14 +224,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func detectedAgentsSummary() -> String {
         let available = AgentRefiner.available.isEmpty ? AgentRefiner.discoverSync() : AgentRefiner.available
         let names = AgentBackend.cliBackends.filter { available[$0] != nil }.map(\.shortName)
-        return names.isEmpty ? "Agents: None detected" : "Agents: \(names.joined(separator: " · "))"
+        return names.isEmpty ? "CLI Agents: None detected" : "CLI Agents: \(names.joined(separator: " · "))"
     }
 
     private func statusText() -> (String, String) {
         switch VoiceStatus.phase {
         case .listening: return ("Listening…", "mic.fill")
-        case .transcribing: return ("Transcribing…", "waveform")
-        case .refining(let backend): return ("Refining with \(backend.shortName)…", "sparkles")
+        case .refining(let label): return ("Refining with \(label)…", "sparkles")
         case .idle:
             switch engine.state {
             case .deploying: return ("Deploying Rime…", "arrow.triangle.2.circlepath")
@@ -266,76 +280,96 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    // MARK: - Memory & Whisper
+    // MARK: - Memory & Local MLX
 
     private func memoryNote() -> String? {
-        guard MemoryGovernor.tier > 0, VoiceSettings.speechEngine == .whisper else { return nil }
-        return "Memory pressure: Whisper paused"
+        guard MemoryGovernor.tier > 0, VoiceSettings.refinementEngine == .localMLX else { return nil }
+        return "Memory pressure: Local MLX paused"
     }
 
-    @objc private func toggleAutoDowngrade() {
-        VoiceSettings.setAutoDowngrade(!VoiceSettings.autoDowngrade)
-        MemoryGovernor.shared.settingChanged()
-    }
-
-    private func whisperFallbackReason() -> String? {
-        switch WhisperEngine.install {
-        case .notInstalled: return "is not installed"
-        case .downloading: return "is downloading"
-        case .failed: return "failed to download"
+    private func mlxFallbackReason() -> String? {
+        switch MLXModelInstaller.shared.state {
+        case .notInstalled: return "model not downloaded"
+        case .downloading(_, let fraction): return "downloading (\(Int(fraction * 100))%)"
+        case .verifying: return "verifying download"
+        case .failed: return "download failed"
         case .installed:
-            if VoiceSettings.whisperOffloaded { return "is offloaded" }
-            switch WhisperEngine.residency {
-            case .loaded: return nil
-            case .loading: return "is loading"
-            case .offloaded: return "loads on the next key press"
-            }
+            if VoiceSettings.mlxOffloaded { return "is offloaded" }
+            return nil
         }
     }
 
-    private func whisperStatus() -> String {
-        switch WhisperEngine.install {
-        case .notInstalled: return "Not Installed"
-        case .downloading(let fraction): return "Downloading \(Int(fraction * 100))%"
-        case .failed: return "Download Failed"
+    private func mlxStatus() -> String {
+        let model = MLXRefiner.currentModel
+        switch MLXModelInstaller.shared.state {
+        case .notInstalled:
+            return "\(model.shortName) · Not Downloaded"
+        case .downloading(_, let fraction):
+            return "\(model.shortName) · Downloading \(Int(fraction * 100))%"
+        case .verifying:
+            return "\(model.shortName) · Verifying…"
+        case .failed:
+            return "\(model.shortName) · Download Failed"
         case .installed(let bytes):
-            switch WhisperEngine.residency {
-            case .loaded: return "Loaded · \(Self.size(bytes))"
-            case .loading: return "Loading…"
-            case .offloaded: return "Offloaded · \(Self.size(bytes)) on disk"
+            switch MLXRefiner.residency {
+            case .loaded: return "\(model.shortName) · Loaded (\(Self.size(bytes)))"
+            case .loading: return "\(model.shortName) · Loading…"
+            case .offloaded: return "\(model.shortName) · Ready (\(Self.size(bytes)))"
             }
         }
     }
 
-    private func whisperSubmenu() -> NSMenu {
+    private func mlxSubmenu() -> NSMenu {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        func item(_ title: String, _ action: Selector?) {
+        let current = MLXRefiner.currentModel
+
+        func actionItem(_ title: String, _ action: Selector?, object: Any? = nil) {
             let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
             entry.target = self
             entry.isEnabled = action != nil
+            entry.representedObject = object
             submenu.addItem(entry)
         }
-        switch WhisperEngine.install {
-        case .notInstalled:
-            item("Download (632 MB)", #selector(downloadWhisper))
-        case .downloading:
-            item("Cancel Download", #selector(cancelWhisper))
-        case .failed(let message):
-            item(message, nil)
-            item("Try Again", #selector(downloadWhisper))
-        case .installed:
-            switch WhisperEngine.residency {
-            case .loaded:
-                item("Offload from Memory", #selector(offloadWhisper))
-            case .loading:
-                item("Loading (the first load can take a few minutes)…", nil)
-                item("Cancel and Offload", #selector(offloadWhisper))
-            case .offloaded:
-                item("Load into Memory", #selector(loadWhisper))
-            }
-            item("Uninstall (Move to Trash)", #selector(removeWhisper))
+
+        // Model picker (strictly < 2B MLX 4-bit + allowlisted Nanbeige4.3-3B).
+        for model in LocalMLXModel.allCases {
+            let item = NSMenuItem(title: model.title, action: #selector(selectMLXModel(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = model.rawValue
+            item.state = model == current ? .on : .off
+            item.subtitle = MLXRefiner.isInstalled(model) ? "Downloaded" : "Not Downloaded"
+            submenu.addItem(item)
         }
+
+        submenu.addItem(.separator())
+
+        switch MLXModelInstaller.shared.state {
+        case .notInstalled:
+            actionItem(current.downloadTitle, #selector(downloadMLXModel))
+        case .downloading:
+            actionItem("Cancel Download", #selector(cancelMLXDownload))
+        case .verifying:
+            actionItem("Verifying SHA-256 checksum…", nil)
+        case .failed(let message):
+            actionItem(message, nil)
+            actionItem("Try Again", #selector(downloadMLXModel))
+        case .installed:
+            switch MLXRefiner.residency {
+            case .loaded:
+                actionItem("Offload from Memory", #selector(offloadMLXModel))
+            case .loading:
+                actionItem("Loading into GPU memory…", nil)
+                actionItem("Cancel and Offload", #selector(offloadMLXModel))
+            case .offloaded:
+                actionItem("Load into Memory", #selector(loadMLXModel))
+            }
+            actionItem("Uninstall Model (Move to Trash)", #selector(removeMLXModel))
+        }
+
+        submenu.addItem(.separator())
+        actionItem("Open Model Page on Hugging Face…", #selector(openMLXModelSource))
+
         return submenu
     }
 
@@ -391,9 +425,50 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard let raw = sender.representedObject as? String, let engine = VoiceSettings.SpeechEngine(rawValue: raw)
         else { return }
         VoiceSettings.setSpeechEngine(engine)
-        guard engine == .whisper else { return }
-        if WhisperEngine.isInstalled { Task { await WhisperEngine.shared.load() } } else { downloadWhisper() }
     }
+
+    @objc private func selectRefinementEngine(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let engine = RefinementEngine(rawValue: raw) else { return }
+        VoiceSettings.setRefinementEngine(engine)
+        if engine == .localMLX {
+            VoiceSettings.setMLXDisabledByCrash(false)
+            VoiceSettings.setMLXCrashes(0)
+        } else {
+            Task { await MLXRefiner.shared.unload() }
+        }
+    }
+
+    @objc private func selectMLXModel(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let model = LocalMLXModel(rawValue: raw) else { return }
+        Task {
+            await MLXRefiner.shared.switchModel(to: model)
+            await MainActor.run { MLXModelInstaller.shared.refresh(for: model) }
+        }
+    }
+
+    @objc private func selectIdleUnload(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let minutes = Int(raw) else { return }
+        VoiceSettings.setMLXIdleUnloadMinutes(minutes)
+        Task { await MLXRefiner.shared.idleUnloadSettingChanged() }
+    }
+
+    @objc private func toggleAutoDowngrade() {
+        VoiceSettings.setAutoDowngrade(!VoiceSettings.autoDowngrade)
+        MemoryGovernor.shared.settingChanged()
+    }
+
+    @objc private func reenableMLXAfterCrash() {
+        VoiceSettings.setMLXDisabledByCrash(false)
+        VoiceSettings.setMLXCrashes(0)
+        VoiceSettings.setRefinementEngine(.localMLX)
+    }
+
+    @objc private func downloadMLXModel() { MLXModelInstaller.shared.install(MLXRefiner.currentModel) }
+    @objc private func cancelMLXDownload() { MLXModelInstaller.shared.cancel() }
+    @objc private func loadMLXModel() { Task { await MLXRefiner.shared.load() } }
+    @objc private func offloadMLXModel() { Task { await MLXRefiner.shared.offload() } }
+    @objc private func removeMLXModel() { MLXModelInstaller.shared.remove(MLXRefiner.currentModel) }
+    @objc private func openMLXModelSource() { NSWorkspace.shared.open(MLXRefiner.currentModel.sourceURL) }
 
     @objc private func selectAgentBackend(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let backend = AgentBackend(rawValue: raw) {
@@ -448,12 +523,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func selectLayout(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { KeyboardLayout.setEnglish(id) }
     }
-
-    @objc private func downloadWhisper() { Task { await WhisperEngine.shared.startInstall() } }
-    @objc private func cancelWhisper() { Task { await WhisperEngine.shared.cancelInstall() } }
-    @objc private func loadWhisper() { Task { await WhisperEngine.shared.load() } }
-    @objc private func offloadWhisper() { Task { await WhisperEngine.shared.offload() } }
-    @objc private func removeWhisper() { Task { await WhisperEngine.shared.uninstall() } }
 
     @objc private func openRimeFolder() {
         NSWorkspace.shared.open(AppPaths.userDataDir)
