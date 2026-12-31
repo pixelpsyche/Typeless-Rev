@@ -1,0 +1,38 @@
+# Rime schema
+# encoding: utf-8
+#
+# Auxiliary English schema so cadence_eng compiles with lowercase spelling projection.
+
+schema:
+  schema_id: cadence_eng
+  name: Cadence English
+  version: "1.0"
+  description: Auxiliary English lexicon for Cadence Pinyin.
+
+engine:
+  processors:
+    - speller
+    - selector
+    - express_editor
+  segmentors:
+    - abc_segmentor
+    - fallback_segmentor
+  translators:
+    - table_translator
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA
+  delimiter: " '"
+  algebra:
+    - derive/[^a-zA-Z0-9]//
+    - derive/^.+$/\L$0/
+    - erase/^[^a-zA-Z0-9].+$/
+    - erase/^[a-z]$/
+
+translator:
+  dictionary: cadence_eng
+  prism: cadence_eng
+  enable_sentence: false
+  enable_user_dict: false

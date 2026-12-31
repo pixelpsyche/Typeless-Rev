@@ -4,11 +4,11 @@
 /// commit the highlighted one: "你好" then "," would type "你好吗,". Only these keys reach them:
 /// a letter (starts the next pinyin and the suggestions go away), a number key that picks one, and
 /// Escape (dismisses them). Every other key dismisses them first and then does its usual job.
-enum SuggestionKeys {
+public enum SuggestionKeys {
     private static let escape: Int32 = 0xff1b
 
     /// `count`: the suggestions on screen, numbered from 1.
-    static func reachSuggestions(_ key: RimeKeyEvent, count: Int) -> Bool {
+    public static func reachSuggestions(_ key: RimeKeyEvent, count: Int) -> Bool {
         guard key.mask & ~RimeModifier.lock == 0 else { return false }
         switch key.keycode {
         case escape: return true

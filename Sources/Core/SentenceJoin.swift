@@ -1,12 +1,12 @@
 import Foundation
 
-/// Fits dictated English into a sentence already under way. Both the recognizer and the polish
-/// model treat each utterance as a sentence of its own: a capital first word and a closing
-/// period, even when the cursor sits mid-sentence (the model is told otherwise and still does it).
+/// Fits dictated English into a sentence already under way. Speech recognizers and external
+/// refinement agents often emit an utterance as a standalone sentence (a capital first word and
+/// a closing period), even when the cursor sits mid-sentence.
 ///
 /// Only common function words are lowercased: a capital name such as "Joanna" is left alone.
-enum SentenceJoin {
-    static func fitted(_ text: String, before: String?, after: String?) -> String {
+public enum SentenceJoin {
+    public static func fitted(_ text: String, before: String?, after: String?) -> String {
         var result = text
         if continuesSentence(before) { result = lowercasingFirstWord(result) }
         if let next = after?.first, next.isASCII, next.isLowercase,

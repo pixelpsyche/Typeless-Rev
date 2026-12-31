@@ -1,16 +1,19 @@
-import XCTest
+import Testing
+import CadenceCore
 
-final class InputModeTests: XCTestCase {
-    func testToggleAlternates() {
+@Suite struct InputModeTests {
+    @Test func testToggleAlternates() {
         var mode = InputMode.english
         mode.toggle()
-        XCTAssertEqual(mode, .chinese)
+        #expect(mode == .chinese)
         mode.toggle()
-        XCTAssertEqual(mode, .english)
+        #expect(mode == .english)
     }
 
-    func testAnnouncementsNameTheModeSwitchedTo() {
-        XCTAssertEqual(InputMode.chinese.announcement, "Switch to Chinese mode")
-        XCTAssertEqual(InputMode.english.announcement, "Switch to English mode")
+    @Test func testAnnouncementsAndBadgesNameTheMode() {
+        #expect(InputMode.chinese.announcement == "中  Pinyin")
+        #expect(InputMode.english.announcement == "EN  English")
+        #expect(InputMode.chinese.shortBadge == "中")
+        #expect(InputMode.english.shortBadge == "EN")
     }
 }

@@ -1,0 +1,15 @@
+# Rime dictionary
+# encoding: utf-8
+#
+# Primary Simplified Chinese dictionary for Cadence, built on rime-ice + preset essay vocabulary.
+---
+name: cadence_pinyin
+version: "1.0"
+sort: by_weight
+use_preset_vocabulary: true
+import_tables:
+  - cn_dicts/8105
+  - cn_dicts/base
+  - cn_dicts/ext
+  - cadence_modern
+...

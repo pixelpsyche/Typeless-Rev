@@ -1,64 +1,65 @@
 import AppKit
-import XCTest
+import Testing
+import CadenceCore
 
-final class CapsLockGuardTests: XCTestCase {
-    func testEveryPressSwitchesLanguage() {
+@Suite struct CapsLockGuardTests {
+    @Test func testEveryPressSwitchesLanguage() {
         let caps = CapsLockGuard()
-        XCTAssertEqual(caps.press(shift: false, at: 1), .switchLanguage)
-        XCTAssertEqual(caps.press(shift: false, at: 2), .switchLanguage)
-        XCTAssertEqual(caps.press(shift: false, at: 3), .switchLanguage)
+        #expect(caps.press(shift: false, at: 1) == .switchLanguage)
+        #expect(caps.press(shift: false, at: 2) == .switchLanguage)
+        #expect(caps.press(shift: false, at: 3) == .switchLanguage)
     }
 
     /// Seen on 2026-10-04: the same event arrived twice, 5 to 37 ms apart.
-    func testDuplicateEventIsOnePress() {
+    @Test func testDuplicateEventIsOnePress() {
         let caps = CapsLockGuard()
-        XCTAssertEqual(caps.press(shift: false, at: 1), .switchLanguage)
-        XCTAssertNil(caps.press(shift: false, at: 1.037))
-        XCTAssertEqual(caps.press(shift: false, at: 1.5), .switchLanguage)
+        #expect(caps.press(shift: false, at: 1) == .switchLanguage)
+        #expect(caps.press(shift: false, at: 1.037) == nil)
+        #expect(caps.press(shift: false, at: 1.5) == .switchLanguage)
     }
 
-    func testShiftTurnsCapsLockOnAndOff() {
+    @Test func testShiftTurnsCapsLockOnAndOff() {
         let caps = CapsLockGuard()
-        XCTAssertEqual(caps.press(shift: true, at: 1), .capsLockOn)
-        XCTAssertTrue(caps.isOn)
-        XCTAssertEqual(caps.press(shift: true, at: 2), .capsLockOff)
-        XCTAssertFalse(caps.isOn)
+        #expect(caps.press(shift: true, at: 1) == .capsLockOn)
+        #expect(caps.isOn)
+        #expect(caps.press(shift: true, at: 2) == .capsLockOff)
+        #expect(!(caps.isOn))
     }
 
-    func testKeyAloneTurnsCapsLockOffBeforeSwitching() {
+    @Test func testKeyAloneTurnsCapsLockOffBeforeSwitching() {
         let caps = CapsLockGuard()
         _ = caps.press(shift: true, at: 1)
-        XCTAssertEqual(caps.press(shift: false, at: 2), .capsLockOff)
-        XCTAssertEqual(caps.press(shift: false, at: 3), .switchLanguage)
+        #expect(caps.press(shift: false, at: 2) == .capsLockOff)
+        #expect(caps.press(shift: false, at: 3) == .switchLanguage)
     }
 
-    func testLettersPassThroughWhenNothingIsLocked() {
-        XCTAssertNil(CapsLockGuard().englishText("a", flags: []))
-        XCTAssertNil(CapsLockGuard().englishText("A", flags: .shift))
+    @Test func testLettersPassThroughWhenNothingIsLocked() {
+        #expect(CapsLockGuard().englishText("a", flags: []) == nil)
+        #expect(CapsLockGuard().englishText("A", flags: .shift) == nil)
     }
 
     /// The real lock is left on by every other press; it must not give capitals.
-    func testRealLockAloneTypesLowerCase() {
+    @Test func testRealLockAloneTypesLowerCase() {
         let caps = CapsLockGuard()
-        XCTAssertEqual(caps.englishText("A", flags: .capsLock), "a")
-        XCTAssertEqual(caps.englishText("A", flags: [.capsLock, .shift]), "A")
+        #expect(caps.englishText("A", flags: .capsLock) == "a")
+        #expect(caps.englishText("A", flags: [.capsLock, .shift]) == "A")
     }
 
-    func testCapsLockTypesCapitalsAndShiftFlipsThem() {
+    @Test func testCapsLockTypesCapitalsAndShiftFlipsThem() {
         let caps = CapsLockGuard()
         _ = caps.press(shift: true, at: 1)
-        XCTAssertEqual(caps.englishText("a", flags: []), "A")
-        XCTAssertEqual(caps.englishText("a", flags: .capsLock), "A")
-        XCTAssertEqual(caps.englishText("A", flags: .shift), "a")
+        #expect(caps.englishText("a", flags: []) == "A")
+        #expect(caps.englishText("a", flags: .capsLock) == "A")
+        #expect(caps.englishText("A", flags: .shift) == "a")
     }
 
-    func testShortcutsAndNonLettersGoToTheApp() {
+    @Test func testShortcutsAndNonLettersGoToTheApp() {
         let caps = CapsLockGuard()
         _ = caps.press(shift: true, at: 1)
-        XCTAssertNil(caps.englishText("c", flags: [.command]))
-        XCTAssertNil(caps.englishText("a", flags: [.option]))
-        XCTAssertNil(caps.englishText("1", flags: []))
-        XCTAssertNil(caps.englishText("/", flags: [.capsLock]))
-        XCTAssertNil(caps.englishText(nil, flags: [.capsLock]))
+        #expect(caps.englishText("c", flags: [.command]) == nil)
+        #expect(caps.englishText("a", flags: [.option]) == nil)
+        #expect(caps.englishText("1", flags: []) == nil)
+        #expect(caps.englishText("/", flags: [.capsLock]) == nil)
+        #expect(caps.englishText(nil, flags: [.capsLock]) == nil)
     }
 }

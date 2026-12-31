@@ -1,22 +1,27 @@
 import AppKit
 
 /// Modifier bits as librime (X11 `XK_*` state) expects them.
-enum RimeModifier {
-    static let shift: Int32 = 1 << 0
-    static let lock: Int32 = 1 << 1
-    static let control: Int32 = 1 << 2
-    static let alt: Int32 = 1 << 3
-    static let `super`: Int32 = 1 << 26
+public enum RimeModifier {
+    public static let shift: Int32 = 1 << 0
+    public static let lock: Int32 = 1 << 1
+    public static let control: Int32 = 1 << 2
+    public static let alt: Int32 = 1 << 3
+    public static let `super`: Int32 = 1 << 26
 }
 
-struct RimeKeyEvent: Equatable {
-    var keycode: Int32
-    var mask: Int32
+public struct RimeKeyEvent: Equatable, Sendable {
+    public var keycode: Int32
+    public var mask: Int32
+
+    public init(keycode: Int32, mask: Int32) {
+        self.keycode = keycode
+        self.mask = mask
+    }
 }
 
 /// Translates AppKit key events into the keysym + modifier-mask pairs librime consumes.
-enum KeyTranslator {
-    static func modifierMask(_ flags: NSEvent.ModifierFlags) -> Int32 {
+public enum KeyTranslator {
+    public static func modifierMask(_ flags: NSEvent.ModifierFlags) -> Int32 {
         var mask: Int32 = 0
         if flags.contains(.shift) { mask |= RimeModifier.shift }
         if flags.contains(.capsLock) { mask |= RimeModifier.lock }
@@ -31,7 +36,7 @@ enum KeyTranslator {
     /// With the keyboard layout overridden (pinyin always types on ABC), AppKit leaves Shift out of
     /// `charactersIgnoringModifiers` for non-letter keys: Shift+/ arrives as "/". So while Shift is
     /// the only modifier that changes the character, `characters` is used instead.
-    static func keyDown(
+    public static func keyDown(
         keyCode: UInt16,
         characters: String? = nil,
         charactersIgnoringModifiers: String?,

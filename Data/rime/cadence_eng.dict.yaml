@@ -1,0 +1,59 @@
+# Rime dictionary
+# encoding: utf-8
+#
+# Secondary English dictionary for inline English typing inside Chinese mode.
+---
+name: cadence_eng
+version: "1.0"
+sort: by_weight
+import_tables:
+  - en_dicts/en
+  - en_dicts/en_ext
+...
+Claude	claude	1000
+Codex	codex	1000
+Antigravity	antigravity	1000
+Cadence	cadence	1000
+GitHub	github	1000
+macOS	macos	1000
+iOS	ios	1000
+iPhone	iphone	1000
+iPad	ipad	1000
+SwiftUI	swiftui	1000
+Swift	swift	1000
+Xcode	xcode	1000
+Python	python	1000
+TypeScript	typescript	1000
+JavaScript	javascript	1000
+WhisperKit	whisperkit	1000
+ChatGPT	chatgpt	1000
+OpenAI	openai	1000
+Anthropic	anthropic	1000
+Google	google	1000
+Apple	apple	1000
+Docker	docker	1000
+VSCode	vscode	1000
+Cursor	cursor	1000
+Raycast	raycast	1000
+Homebrew	homebrew	1000
+API	api	1000
+JSON	json	1000
+YAML	yaml	1000
+CLI	cli	1000
+SDK	sdk	1000
+LLM	llm	1000
+README	readme	1000
+HTTP	http	1000
+HTTPS	https	1000
+SQL	sql	1000
+PR	pr	1000
+UI	ui	1000
+UX	ux	1000
+AI	ai	1000
+bug	bug	1000
+demo	demo	1000
+todo	todo	1000
+app	app	1000
+npm	npm	1000
+zsh	zsh	1000
+git	git	1000

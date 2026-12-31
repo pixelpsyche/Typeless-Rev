@@ -1,17 +1,18 @@
-import XCTest
+import Testing
+import CadenceCore
 
-final class PermissionStatusTests: XCTestCase {
-    func testTitlesNameThePermissionAndItsState() {
-        XCTAssertEqual(PermissionStatus.allowed.menuTitle("Microphone"), "Microphone: Allowed")
-        XCTAssertEqual(PermissionStatus.denied.menuTitle("Microphone"), "Microphone: Off")
-        XCTAssertEqual(PermissionStatus.notDetermined.menuTitle("Microphone"), "Microphone: Not Asked Yet")
-        XCTAssertEqual(PermissionStatus.restricted.menuTitle("Microphone"), "Microphone: Restricted")
+@Suite struct PermissionStatusTests {
+    @Test func testTitlesNameThePermissionAndItsState() {
+        #expect(PermissionStatus.allowed.menuTitle("Microphone") == "Microphone: Allowed")
+        #expect(PermissionStatus.denied.menuTitle("Microphone") == "Microphone: Off")
+        #expect(PermissionStatus.notDetermined.menuTitle("Microphone") == "Microphone: Not Asked Yet")
+        #expect(PermissionStatus.restricted.menuTitle("Microphone") == "Microphone: Restricted")
     }
 
-    func testOnlyAskingOrDeniedHasAnAction() {
-        XCTAssertNotNil(PermissionStatus.notDetermined.actionTitle)
-        XCTAssertNotNil(PermissionStatus.denied.actionTitle)
-        XCTAssertNil(PermissionStatus.allowed.actionTitle)
-        XCTAssertNil(PermissionStatus.restricted.actionTitle)
+    @Test func testOnlyAskingOrDeniedHasAnAction() {
+        #expect(PermissionStatus.notDetermined.actionTitle != nil)
+        #expect(PermissionStatus.denied.actionTitle != nil)
+        #expect(PermissionStatus.allowed.actionTitle == nil)
+        #expect(PermissionStatus.restricted.actionTitle == nil)
     }
 }

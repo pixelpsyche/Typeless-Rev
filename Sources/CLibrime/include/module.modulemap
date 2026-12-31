@@ -1,0 +1,4 @@
+module CLibrime {
+    header "CLibrime.h"
+    export *
+}

@@ -1,5 +1,5 @@
-// Renders the app icon: five glass level bars, the dictation pill's meter, on a deep blue squircle,
-// with a text cursor beside them for "speech into text".
+// Renders the Cadence app icon: a rhythmic teal-mint cadence pulse wave with two
+// bilingual cadence dots over an emerald-teal to deep-slate squircle.
 // Usage: swift scripts/make-app-icon.swift Resources/AppIcon.icns
 //
 // Draws every size of a macOS .iconset on Apple's icon grid (an 824 pt body on a 1024 pt canvas)
@@ -16,10 +16,10 @@ func drawIcon() {
     let body = NSRect(x: 100, y: 100, width: 824, height: 824)
     let squircle = NSBezierPath(roundedRect: body, xRadius: 185, yRadius: 185)
 
-    // A soft shadow under the body, as on the system icons.
+    // Soft drop shadow matching system icons.
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.32)
     shadow.shadowBlurRadius = 24
     shadow.shadowOffset = NSSize(width: 0, height: -10)
     shadow.set()
@@ -27,55 +27,92 @@ func drawIcon() {
     squircle.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    // Deep blue to indigo, lit from the top.
+    // Emerald-teal to deep-slate gradient, lit from the top.
     NSGraphicsContext.saveGraphicsState()
     squircle.addClip()
     NSGradient(colors: [
-        NSColor(srgbRed: 0.33, green: 0.62, blue: 1.00, alpha: 1),
-        NSColor(srgbRed: 0.16, green: 0.33, blue: 0.92, alpha: 1),
-        NSColor(srgbRed: 0.20, green: 0.12, blue: 0.55, alpha: 1),
+        NSColor(srgbRed: 0.08, green: 0.72, blue: 0.65, alpha: 1),
+        NSColor(srgbRed: 0.06, green: 0.42, blue: 0.48, alpha: 1),
+        NSColor(srgbRed: 0.06, green: 0.14, blue: 0.22, alpha: 1),
     ])!.draw(in: body, angle: -90)
-    // A broad sheen across the top half, the way glass catches light.
-    NSGradient(colors: [NSColor.white.withAlphaComponent(0.28), NSColor.white.withAlphaComponent(0)])!
+
+    // Subtle radial glow behind the center wave.
+    NSGradient(
+        starting: NSColor(srgbRed: 0.45, green: 0.96, blue: 0.85, alpha: 0.22),
+        ending: NSColor(srgbRed: 0.06, green: 0.20, blue: 0.28, alpha: 0.0)
+    )!.draw(fromCenter: NSPoint(x: 512, y: 540), radius: 20, toCenter: NSPoint(x: 512, y: 512), radius: 380, options: [])
+
+    // Broad top glass sheen.
+    NSGradient(colors: [NSColor.white.withAlphaComponent(0.24), NSColor.white.withAlphaComponent(0)])!
         .draw(in: NSRect(x: body.minX, y: body.midY, width: body.width, height: body.height / 2), angle: -90)
     NSGraphicsContext.restoreGraphicsState()
 
-    // A thin light rim.
-    NSColor.white.withAlphaComponent(0.35).setStroke()
+    // Thin light rim.
+    NSColor.white.withAlphaComponent(0.30).setStroke()
     let rim = NSBezierPath(roundedRect: body.insetBy(dx: 3, dy: 3), xRadius: 182, yRadius: 182)
     rim.lineWidth = 6
     rim.stroke()
 
-    // Five glass bars, weighted like the HUD meter, then a cursor.
-    let weights: [CGFloat] = [0.42, 0.7, 1, 0.7, 0.42]
-    let barWidth: CGFloat = 70, gap: CGFloat = 38, tallest: CGFloat = 470
-    let cursorGap: CGFloat = 64, cursorWidth: CGFloat = 26
-    let total = CGFloat(weights.count) * barWidth + CGFloat(weights.count - 1) * gap + cursorGap + cursorWidth
-    var x = 512 - total / 2
-    func glassCapsule(_ rect: NSRect, alpha: CGFloat) {
-        let path = NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2)
+    // Secondary echo curve for depth.
+    let echo = NSBezierPath()
+    echo.lineWidth = 22
+    echo.lineCapStyle = .round
+    echo.lineJoinStyle = .round
+
+    let wave = NSBezierPath()
+    wave.lineWidth = 46
+    wave.lineCapStyle = .round
+    wave.lineJoinStyle = .round
+
+    let minX: CGFloat = 228
+    let maxX: CGFloat = 796
+    let midY: CGFloat = 512
+    let steps = 120
+    for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps)
+        let x = minX + (maxX - minX) * t
+        let envelope = pow(sin(CGFloat.pi * t), 0.85)
+        let primaryY = midY + sin(t * CGFloat.pi * 2.5 - CGFloat.pi * 0.25) * 195 * envelope
+        let secondaryY = midY - sin(t * CGFloat.pi * 2.5 - CGFloat.pi * 0.25) * 125 * envelope
+        if i == 0 {
+            wave.move(to: NSPoint(x: x, y: primaryY))
+            echo.move(to: NSPoint(x: x, y: secondaryY))
+        } else {
+            wave.line(to: NSPoint(x: x, y: primaryY))
+            echo.line(to: NSPoint(x: x, y: secondaryY))
+        }
+    }
+
+    NSColor(srgbRed: 0.65, green: 0.98, blue: 0.92, alpha: 0.28).setStroke()
+    echo.stroke()
+
+    NSGraphicsContext.saveGraphicsState()
+    let waveShadow = NSShadow()
+    waveShadow.shadowColor = NSColor(srgbRed: 0.02, green: 0.12, blue: 0.16, alpha: 0.45)
+    waveShadow.shadowBlurRadius = 20
+    waveShadow.shadowOffset = NSSize(width: 0, height: -10)
+    waveShadow.set()
+    NSColor.white.withAlphaComponent(0.96).setStroke()
+    wave.stroke()
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Two luminous bilingual cadence dots balancing the curve.
+    func drawDot(center: NSPoint, radius: CGFloat, color: NSColor) {
+        let rect = NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        let dot = NSBezierPath(ovalIn: rect)
         NSGraphicsContext.saveGraphicsState()
         let glow = NSShadow()
-        glow.shadowColor = NSColor(srgbRed: 0.05, green: 0.08, blue: 0.35, alpha: 0.45)
-        glow.shadowBlurRadius = 18
-        glow.shadowOffset = NSSize(width: 0, height: -8)
+        glow.shadowColor = NSColor(srgbRed: 0.02, green: 0.12, blue: 0.16, alpha: 0.4)
+        glow.shadowBlurRadius = 14
+        glow.shadowOffset = NSSize(width: 0, height: -6)
         glow.set()
-        NSColor.white.withAlphaComponent(alpha).setFill()
-        path.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        NSGraphicsContext.saveGraphicsState()
-        path.addClip()
-        NSGradient(colors: [NSColor.white.withAlphaComponent(0), NSColor(srgbRed: 0.75, green: 0.85, blue: 1, alpha: 0.5)])!
-            .draw(in: rect, angle: -90)
+        color.setFill()
+        dot.fill()
         NSGraphicsContext.restoreGraphicsState()
     }
-    for weight in weights {
-        let height = tallest * weight
-        glassCapsule(NSRect(x: x, y: 512 - height / 2, width: barWidth, height: height), alpha: 0.95)
-        x += barWidth + gap
-    }
-    x += cursorGap - gap
-    glassCapsule(NSRect(x: x, y: 512 - 290 / 2, width: cursorWidth, height: 290), alpha: 0.75)
+
+    drawDot(center: NSPoint(x: 274, y: 690), radius: 34, color: NSColor(srgbRed: 0.72, green: 0.99, blue: 0.92, alpha: 0.95))
+    drawDot(center: NSPoint(x: 750, y: 334), radius: 34, color: NSColor(srgbRed: 0.98, green: 0.99, blue: 1.00, alpha: 0.95))
 }
 
 let sizes: [(name: String, pixels: Int)] = [

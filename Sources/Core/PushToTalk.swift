@@ -3,18 +3,18 @@ import AppKit
 /// Keys that can start dictation. Right-hand modifiers only: the left ones are part of too many
 /// shortcuts. Or the dictation key (the microphone on F5), which `DictationKeyRemap` turns into
 /// F18 so the system's own dictation leaves it alone.
-enum PushToTalkKey: String, CaseIterable {
+public enum PushToTalkKey: String, CaseIterable, Sendable {
     case rightOption
     case rightControl
     case rightCommand
     case dictationKey
 
     /// F5 as a plain function key (with fn, or with "Use F1, F2, etc. keys as standard function keys").
-    static let f5KeyCode: UInt16 = 96
+    public static let f5KeyCode: UInt16 = 96
     /// What the remapped microphone key sends.
-    static let f18KeyCode: UInt16 = 79
+    public static let f18KeyCode: UInt16 = 79
 
-    var keyCode: UInt16 {
+    public var keyCode: UInt16 {
         switch self {
         case .rightOption: return 61
         case .rightControl: return 62
@@ -24,13 +24,13 @@ enum PushToTalkKey: String, CaseIterable {
     }
 
     /// Modifiers arrive as `flagsChanged`; the dictation key as key down and up.
-    var isModifier: Bool { self != .dictationKey }
+    public var isModifier: Bool { self != .dictationKey }
 
-    func matches(keyCode: UInt16) -> Bool {
+    public func matches(keyCode: UInt16) -> Bool {
         self == .dictationKey ? keyCode == Self.f18KeyCode || keyCode == Self.f5KeyCode : keyCode == self.keyCode
     }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .rightOption: return "Right Option"
         case .rightControl: return "Right Control"
@@ -41,7 +41,7 @@ enum PushToTalkKey: String, CaseIterable {
 
     /// The device-dependent bit (`NX_DEVICER*KEYMASK`) for this key alone, which tells it apart
     /// from its left-hand twin.
-    var deviceBit: UInt {
+    public var deviceBit: UInt {
         switch self {
         case .rightOption: return 0x40
         case .rightControl: return 0x2000
@@ -50,7 +50,7 @@ enum PushToTalkKey: String, CaseIterable {
         }
     }
 
-    var flag: NSEvent.ModifierFlags {
+    public var flag: NSEvent.ModifierFlags {
         switch self {
         case .rightOption: return .option
         case .rightControl: return .control
@@ -61,13 +61,13 @@ enum PushToTalkKey: String, CaseIterable {
 }
 
 /// How the key starts and stops dictation.
-enum TriggerMode: String, CaseIterable {
+public enum TriggerMode: String, CaseIterable, Sendable {
     /// Talk while the key is held.
     case hold
     /// Like the system's F5: one press starts, the next one stops.
     case toggle
 
-    var title: String {
+    public var title: String {
         switch self {
         case .hold: return "Hold to Talk"
         case .toggle: return "Press to Start and Stop"
@@ -75,7 +75,7 @@ enum TriggerMode: String, CaseIterable {
     }
 }
 
-enum PushToTalkEvent: Equatable {
+public enum PushToTalkEvent: Equatable, Sendable {
     case press
     case release
 }
@@ -83,21 +83,21 @@ enum PushToTalkEvent: Equatable {
 /// Turns `flagsChanged` events into press/release of the push-to-talk key.
 ///
 /// The key's own device bit says whether it is down. Each event is read as a state, never as a
-/// toggle: some apps (SunBrowser, a Chromium browser) deliver the press twice, and a toggle read
+/// toggle: some apps (e.g. Chromium browsers) deliver the press twice, and a toggle read
 /// the second copy as a release, ending dictation a few milliseconds after it started. Events
 /// without device bits fall back to the modifier flag, which the left-hand twin can also set.
-struct PushToTalkDetector {
+public struct PushToTalkDetector {
     /// Every `NX_DEVICE*KEYMASK` bit: left and right Control, Shift, Command and Option.
     private static let deviceBits: UInt = 0x20FF
 
-    var key: PushToTalkKey
-    private(set) var isDown = false
+    public var key: PushToTalkKey
+    public private(set) var isDown = false
 
-    init(key: PushToTalkKey) {
+    public init(key: PushToTalkKey) {
         self.key = key
     }
 
-    mutating func flagsChanged(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> PushToTalkEvent? {
+    public mutating func flagsChanged(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> PushToTalkEvent? {
         guard key.isModifier, keyCode == key.keyCode else { return nil }
         let down =
             flags.rawValue & Self.deviceBits != 0
@@ -109,43 +109,45 @@ struct PushToTalkDetector {
     }
 
     /// The dictation key going down. Auto-repeat while it is held is not a new press.
-    mutating func keyDown(keyCode: UInt16) -> PushToTalkEvent? {
+    public mutating func keyDown(keyCode: UInt16) -> PushToTalkEvent? {
         guard !key.isModifier, key.matches(keyCode: keyCode), !isDown else { return nil }
         isDown = true
         return .press
     }
 
-    mutating func keyUp(keyCode: UInt16) -> PushToTalkEvent? {
+    public mutating func keyUp(keyCode: UInt16) -> PushToTalkEvent? {
         guard !key.isModifier, key.matches(keyCode: keyCode), isDown else { return nil }
         isDown = false
         return .release
     }
 
     /// Forgets a held key, for example when focus moves away before the release arrives.
-    mutating func reset() {
+    public mutating func reset() {
         isDown = false
     }
 }
 
 /// Toggle mode with a modifier key: only a tap counts, a quick press and release with no other key
 /// in between, so Right Command + C stays a shortcut and never starts dictation.
-struct ModifierTap {
+public struct ModifierTap {
     /// Held longer than this, the press was not a tap.
-    static let maximum: TimeInterval = 0.5
+    public static let maximum: TimeInterval = 0.5
 
     private var pressedAt: TimeInterval?
 
-    mutating func press(at time: TimeInterval) {
+    public init() {}
+
+    public mutating func press(at time: TimeInterval) {
         pressedAt = time
     }
 
     /// Another key while the modifier is down: it is part of a shortcut.
-    mutating func interrupt() {
+    public mutating func interrupt() {
         pressedAt = nil
     }
 
     /// True when this release completes a tap.
-    mutating func release(at time: TimeInterval) -> Bool {
+    public mutating func release(at time: TimeInterval) -> Bool {
         defer { pressedAt = nil }
         guard let pressedAt else { return false }
         return time - pressedAt <= Self.maximum

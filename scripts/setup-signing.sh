@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup of a stable code-signing identity named TypelessDev (a self-signed
+# One-time setup of a stable code-signing identity named CadenceDev (a self-signed
 # certificate in your login keychain), so builds keep their microphone permission.
 #
 # Run it yourself in a terminal: it needs you at the keyboard twice. macOS asks for your login
@@ -7,10 +7,10 @@
 # the key without a dialog on every build. The password is read silently, handed to `security`
 # and never written anywhere. Safe to run again; it skips what is already done.
 #
-#   scripts/setup-signing.sh [name]      default name: TypelessDev
+#   scripts/setup-signing.sh [name]      default name: CadenceDev
 set -euo pipefail
 
-NAME="${1:-TypelessDev}"
+NAME="${1:-CadenceDev}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

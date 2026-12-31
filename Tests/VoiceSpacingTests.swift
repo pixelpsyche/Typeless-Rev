@@ -1,47 +1,48 @@
-import XCTest
+import Testing
+import CadenceCore
 
-final class VoiceSpacingTests: XCTestCase {
-    func testEnglishAfterASentenceGetsASpace() {
-        XCTAssertEqual(VoiceSpacing.padded("It works.", before: ".", after: nil), " It works.")
-        XCTAssertEqual(VoiceSpacing.padded("pm", before: "3", after: nil), " pm")
+@Suite struct VoiceSpacingTests {
+    @Test func testEnglishAfterASentenceGetsASpace() {
+        #expect(VoiceSpacing.padded("It works.", before: ".", after: nil) == " It works.")
+        #expect(VoiceSpacing.padded("pm", before: "3", after: nil) == " pm")
     }
 
-    func testNoSpaceAfterWhitespaceOrAtTheStart() {
-        XCTAssertEqual(VoiceSpacing.padded("It", before: " ", after: nil), "It")
-        XCTAssertEqual(VoiceSpacing.padded("It", before: "\n", after: nil), "It")
-        XCTAssertEqual(VoiceSpacing.padded("It", before: nil, after: nil), "It")
+    @Test func testNoSpaceAfterWhitespaceOrAtTheStart() {
+        #expect(VoiceSpacing.padded("It", before: " ", after: nil) == "It")
+        #expect(VoiceSpacing.padded("It", before: "\n", after: nil) == "It")
+        #expect(VoiceSpacing.padded("It", before: nil, after: nil) == "It")
     }
 
-    func testChineseTextNeverGetsALeadingSpace() {
-        XCTAssertEqual(VoiceSpacing.padded("你好", before: "a", after: nil), "你好")
-        XCTAssertEqual(VoiceSpacing.padded("你好", before: "中", after: nil), "你好")
+    @Test func testChineseTextNeverGetsALeadingSpace() {
+        #expect(VoiceSpacing.padded("你好", before: "a", after: nil) == "你好")
+        #expect(VoiceSpacing.padded("你好", before: "中", after: nil) == "你好")
     }
 
-    func testEnglishAfterChineseGetsASpace() {
-        XCTAssertEqual(VoiceSpacing.padded("OK", before: "得", after: nil), " OK")
+    @Test func testEnglishAfterChineseGetsASpace() {
+        #expect(VoiceSpacing.padded("OK", before: "得", after: nil) == " OK")
     }
 
-    func testNoSpaceAfterOpenersJoinersOrFullWidthPunctuation() {
+    @Test func testNoSpaceAfterOpenersJoinersOrFullWidthPunctuation() {
         for opener: Character in ["(", "“", "\"", "/", "@", "#", "-", "（", "「"] {
-            XCTAssertEqual(VoiceSpacing.padded("word", before: opener, after: nil), "word", "after \(opener)")
+            #expect(VoiceSpacing.padded("word", before: opener, after: nil) == "word", "after \(opener)")
         }
-        XCTAssertEqual(VoiceSpacing.padded("OK", before: "。", after: nil), "OK")
-        XCTAssertEqual(VoiceSpacing.padded("OK", before: "，", after: nil), "OK")
+        #expect(VoiceSpacing.padded("OK", before: "。", after: nil) == "OK")
+        #expect(VoiceSpacing.padded("OK", before: "，", after: nil) == "OK")
     }
 
-    func testSpaceBeforeAnEnglishWordThatFollows() {
-        XCTAssertEqual(VoiceSpacing.padded("quick", before: " ", after: "f"), "quick ")
-        XCTAssertEqual(VoiceSpacing.padded("Done.", before: nil, after: "N"), "Done. ")
-        XCTAssertEqual(VoiceSpacing.padded("quick", before: " ", after: " "), "quick")
-        XCTAssertEqual(VoiceSpacing.padded("quick", before: " ", after: "."), "quick")
-        XCTAssertEqual(VoiceSpacing.padded("你好", before: nil, after: "a"), "你好")
+    @Test func testSpaceBeforeAnEnglishWordThatFollows() {
+        #expect(VoiceSpacing.padded("quick", before: " ", after: "f") == "quick ")
+        #expect(VoiceSpacing.padded("Done.", before: nil, after: "N") == "Done. ")
+        #expect(VoiceSpacing.padded("quick", before: " ", after: " ") == "quick")
+        #expect(VoiceSpacing.padded("quick", before: " ", after: ".") == "quick")
+        #expect(VoiceSpacing.padded("你好", before: nil, after: "a") == "你好")
     }
 
-    func testBothEnds() {
-        XCTAssertEqual(VoiceSpacing.padded("brown", before: "k", after: "f"), " brown ")
+    @Test func testBothEnds() {
+        #expect(VoiceSpacing.padded("brown", before: "k", after: "f") == " brown ")
     }
 
-    func testEmptyTextStaysEmpty() {
-        XCTAssertEqual(VoiceSpacing.padded("", before: "a", after: "b"), "")
+    @Test func testEmptyTextStaysEmpty() {
+        #expect(VoiceSpacing.padded("", before: "a", after: "b") == "")
     }
 }
