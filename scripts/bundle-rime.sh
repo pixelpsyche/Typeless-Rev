@@ -4,7 +4,7 @@
 #
 #   Contents/Frameworks/librime.1.dylib        engine
 #   Contents/Frameworks/rime-plugins/*.dylib   lua, octagram, predict
-#   Contents/SharedSupport/rime/               schemas, rime-ice dictionaries, predict.db
+#   Contents/SharedSupport/rime/               schemas, rime-ice dicts/lua, octagram LM, predict.db
 #   Contents/SharedSupport/rime/build/         dictionaries compiled at build time
 #   Contents/SharedSupport/user-seed/          files copied to the user data dir on first run
 #
@@ -16,13 +16,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LIBRIME="$ROOT/vendor/librime/dist"
 SRC="$ROOT/vendor/rime-data-src"
 ICE="$SRC/rime-ice"
+PREDICT_DB="$ROOT/vendor/rime-predict/predict-zhs.db"
+OCTAGRAM_GRAM="$ROOT/vendor/rime-octagram/zh-hans-t-essay-bgw.gram"
 IDENTITY="${SIGN_IDENTITY:--}"
 
 FRAMEWORKS="$APP/Contents/Frameworks"
 SUPPORT="$APP/Contents/SharedSupport"
 RIME_DATA="$SUPPORT/rime"
 
-if [[ ! -f "$LIBRIME/lib/librime.1.dylib" || ! -d "$SRC/rime-prelude" || ! -d "$ICE/cn_dicts" || ! -f "$ROOT/vendor/rime-predict/predict.db" ]]; then
+if [[ ! -f "$LIBRIME/lib/librime.1.dylib" \
+   || ! -d "$SRC/rime-prelude" \
+   || ! -f "$ICE/cn_dicts/base.dict.yaml" \
+   || ! -f "$ICE/lua/reduce_english_filter.lua" \
+   || ! -f "$PREDICT_DB" \
+   || ! -f "$OCTAGRAM_GRAM" ]]; then
   echo "error: vendor/ is incomplete; run scripts/fetch-vendor.sh" >&2
   exit 1
 fi
@@ -35,7 +42,7 @@ sign() {
 # (*.profraw) dropped into the bundle by tools run from inside it would break signing.
 rm -rf "$FRAMEWORKS" "$SUPPORT"
 find "$APP" -name '*.profraw' -delete
-mkdir -p "$FRAMEWORKS/rime-plugins" "$RIME_DATA/cn_dicts" "$RIME_DATA/en_dicts" "$SUPPORT/user-seed"
+mkdir -p "$FRAMEWORKS/rime-plugins" "$RIME_DATA/cn_dicts" "$RIME_DATA/en_dicts" "$RIME_DATA/lua" "$SUPPORT/user-seed"
 
 # --- engine ------------------------------------------------------------------
 cp -L "$LIBRIME/lib/librime.1.dylib" "$FRAMEWORKS/"
@@ -47,12 +54,13 @@ done
 
 # --- data --------------------------------------------------------------------
 cp "$SRC"/rime-prelude/{default,key_bindings,punctuation,symbols}.yaml "$RIME_DATA/"
-cp "$SRC/rime-essay/essay.txt" "$RIME_DATA/"
-cp "$ROOT/vendor/rime-predict/predict.db" "$RIME_DATA/"
+cp "$PREDICT_DB" "$RIME_DATA/predict.db"
+cp "$OCTAGRAM_GRAM" "$RIME_DATA/zh-hans-t-essay-bgw.gram"
 
-cp "$ICE"/cn_dicts/{8105,base,ext}.dict.yaml "$RIME_DATA/cn_dicts/"
+cp "$ICE"/cn_dicts/{8105,base}.dict.yaml "$RIME_DATA/cn_dicts/"
 cp "$ICE"/en_dicts/{en,en_ext}.dict.yaml "$RIME_DATA/en_dicts/"
 cp "$ICE/en_dicts/cn_en.txt" "$RIME_DATA/en_dicts/"
+cp "$ICE"/lua/{reduce_english_filter,long_word_filter,force_gc}.lua "$RIME_DATA/lua/"
 
 cp "$ROOT"/Data/rime/*.yaml "$RIME_DATA/"
 cp "$ROOT"/Data/user-seed/* "$SUPPORT/user-seed/"
@@ -112,7 +120,11 @@ for lib in "$APP/Contents/MacOS/Cadence" "$FRAMEWORKS/librime.1.dylib" "$FRAMEWO
 done
 
 [[ -f "$RIME_DATA/predict.db" ]] || { echo "error: predict.db is missing" >&2; bad=1; }
+[[ -f "$RIME_DATA/zh-hans-t-essay-bgw.gram" ]] || { echo "error: zh-hans-t-essay-bgw.gram is missing" >&2; bad=1; }
 [[ -f "$RIME_DATA/en_dicts/cn_en.txt" ]] || { echo "error: en_dicts/cn_en.txt is missing" >&2; bad=1; }
+for script in reduce_english_filter.lua long_word_filter.lua force_gc.lua; do
+  [[ -f "$RIME_DATA/lua/$script" ]] || { echo "error: lua/$script is missing" >&2; bad=1; }
+done
 for expected in \
   default.yaml \
   cadence_pinyin.schema.yaml \
@@ -127,4 +139,4 @@ codesign --verify --deep --strict "$APP" 2>&1 || { echo "error: bundle signature
 [[ $bad -eq 0 ]] || exit 1
 
 echo "signed with: $IDENTITY"
-echo "bundled librime $(basename "$(readlink "$LIBRIME/lib/librime.dylib" 2>/dev/null || echo librime)") + rime-ice data into $(basename "$APP")"
+echo "bundled librime $(basename "$(readlink "$LIBRIME/lib/librime.dylib" 2>/dev/null || echo librime)") + rime-ice + octagram + predict-zhs into $(basename "$APP")"

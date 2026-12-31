@@ -27,6 +27,8 @@ enum VoiceSettings {
     static let modeMemoryPolicyKey = "modeMemoryPolicy"
     static let chinesePunctuationKey = "chinesePunctuation"
     static let autoSpaceCNENKey = "autoSpaceCNEN"
+    static let fuzzyPinyinKey = "fuzzyPinyin"
+    static let pinyinPredictionKey = "pinyinPrediction"
 
     /// Toggle mode ends an utterance after this long without speech.
     static let toggleSilenceTimeout: Duration = .seconds(30)
@@ -172,5 +174,23 @@ enum VoiceSettings {
 
     static func setAutoSpaceCNEN(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: autoSpaceCNENKey)
+    }
+
+    static var fuzzyPinyin: Bool {
+        UserDefaults.standard.object(forKey: fuzzyPinyinKey) as? Bool
+            ?? PinyinPreferences.default.fuzzyPinyin
+    }
+
+    static func setFuzzyPinyin(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: fuzzyPinyinKey)
+    }
+
+    static var pinyinPrediction: Bool {
+        UserDefaults.standard.object(forKey: pinyinPredictionKey) as? Bool
+            ?? PinyinPreferences.default.pinyinPrediction
+    }
+
+    static func setPinyinPrediction(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: pinyinPredictionKey)
     }
 }

@@ -193,8 +193,7 @@ final class CadenceInputController: IMKInputController {
         if event.modifierFlags.contains(.command) {
             inlineEnglish.reset()
             lastCommittedChar = nil
-            if engine.composition(session)?.isSuggestion == true {
-                engine.dismissSuggestions(session)
+            if engine.dismissSuggestions(session) {
                 syncUI(client: client)
             }
             return false

@@ -1,6 +1,6 @@
 import AppKit
 
-struct CandidateRow {
+struct CandidateRow: Equatable {
     let label: String
     let text: String
     let comment: String
@@ -201,9 +201,38 @@ private final class CandidateListView: NSView {
     private static let textFont = NSFont.systemFont(ofSize: 17)
     private static let commentFont = NSFont.systemFont(ofSize: 12)
     private static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-    private var labelFont: NSFont { Self.labelFont }
-    private var textFont: NSFont { Self.textFont }
-    private var commentFont: NSFont { Self.commentFont }
+    private static let labelMeasureAttrs: [NSAttributedString.Key: Any] = [.font: labelFont]
+    private static let textMeasureAttrs: [NSAttributedString.Key: Any] = [.font: textFont]
+    private static let commentMeasureAttrs: [NSAttributedString.Key: Any] = [.font: commentFont]
+    private static let badgeAttrs: [NSAttributedString.Key: Any] = [
+        .font: badgeFont,
+        .foregroundColor: NSColor.tertiaryLabelColor,
+    ]
+    private static let normalLabelAttrs: [NSAttributedString.Key: Any] = [
+        .font: labelFont,
+        .foregroundColor: NSColor.secondaryLabelColor,
+    ]
+    private static let normalTextAttrs: [NSAttributedString.Key: Any] = [
+        .font: textFont,
+        .foregroundColor: NSColor.labelColor,
+    ]
+    private static let normalCommentAttrs: [NSAttributedString.Key: Any] = [
+        .font: commentFont,
+        .foregroundColor: NSColor.secondaryLabelColor,
+    ]
+    private static let highlightedLabelAttrs: [NSAttributedString.Key: Any] = [
+        .font: labelFont,
+        .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+    ]
+    private static let highlightedTextAttrs: [NSAttributedString.Key: Any] = [
+        .font: textFont,
+        .foregroundColor: NSColor.white,
+    ]
+    private static let highlightedCommentAttrs: [NSAttributedString.Key: Any] = [
+        .font: commentFont,
+        .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+    ]
+    private static let rowHeight: CGFloat = ceil(textFont.boundingRectForFont.height) + 4
 
     static let cornerRadius: CGFloat = 14
     private static let inset: CGFloat = 5
@@ -225,32 +254,38 @@ private final class CandidateListView: NSView {
     }
 
     func configure(rows: [CandidateRow], highlighted: Int?, pageBadge: String?) {
+        let layoutChanged = self.rows != rows || self.pageBadge != pageBadge
+        guard layoutChanged || self.highlighted != highlighted else { return }
         self.rows = rows
         self.highlighted = highlighted
         self.pageBadge = pageBadge
-        layoutRows()
+        if layoutChanged {
+            layoutRows()
+        }
         needsDisplay = true
     }
 
-    private func width(of string: String, font: NSFont) -> CGFloat {
-        string.isEmpty ? 0 : ceil((string as NSString).size(withAttributes: [.font: font]).width)
+    private func width(of string: String, attrs: [NSAttributedString.Key: Any]) -> CGFloat {
+        string.isEmpty ? 0 : ceil((string as NSString).size(withAttributes: attrs).width)
     }
 
     private func layoutRows() {
-        let rowHeight = ceil(textFont.boundingRectForFont.height) + 4
+        let rowHeight = Self.rowHeight
         var x = outerPadding.width
-        frames = rows.map { row in
-            let labelWidth = width(of: row.label, font: labelFont)
-            let commentWidth = width(of: row.comment, font: commentFont)
-            var w = itemPadding * 2 + width(of: row.text, font: textFont)
+        frames.removeAll(keepingCapacity: true)
+        frames.reserveCapacity(rows.count)
+        for row in rows {
+            let labelWidth = width(of: row.label, attrs: Self.labelMeasureAttrs)
+            let commentWidth = width(of: row.comment, attrs: Self.commentMeasureAttrs)
+            var w = itemPadding * 2 + width(of: row.text, attrs: Self.textMeasureAttrs)
             if labelWidth > 0 { w += labelWidth + gap }
             if commentWidth > 0 { w += commentWidth + gap }
-            defer { x += w + itemSpacing }
-            return NSRect(x: x, y: outerPadding.height, width: w, height: rowHeight)
+            frames.append(NSRect(x: x, y: outerPadding.height, width: w, height: rowHeight))
+            x += w + itemSpacing
         }
         var right = frames.last?.maxX ?? outerPadding.width
         if let pageBadge, !pageBadge.isEmpty {
-            let badgeW = width(of: pageBadge, font: Self.badgeFont) + 10
+            let badgeW = width(of: pageBadge, attrs: Self.badgeAttrs) + 10
             badgeFrame = NSRect(x: right + 2, y: outerPadding.height, width: badgeW, height: rowHeight)
             right = badgeFrame.maxX
         } else {
@@ -264,31 +299,24 @@ private final class CandidateListView: NSView {
             Self.draw(row, in: frames[i], highlighted: false)
         }
         if let pageBadge, !pageBadge.isEmpty, badgeFrame != .zero {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: Self.badgeFont,
-                .foregroundColor: NSColor.tertiaryLabelColor,
-            ]
-            let size = (pageBadge as NSString).size(withAttributes: attrs)
+            let size = (pageBadge as NSString).size(withAttributes: Self.badgeAttrs)
             (pageBadge as NSString).draw(
                 at: NSPoint(x: badgeFrame.minX + 4, y: badgeFrame.midY - size.height / 2),
-                withAttributes: attrs)
+                withAttributes: Self.badgeAttrs)
         }
     }
 
     static func draw(_ row: CandidateRow, in frame: NSRect, highlighted: Bool) {
-        let primary: NSColor = highlighted ? .white : .labelColor
-        let secondary: NSColor = highlighted ? NSColor.white.withAlphaComponent(0.8) : .secondaryLabelColor
         var x = frame.minX + itemPadding
-        func draw(_ string: String, font: NSFont, color: NSColor) {
+        func draw(_ string: String, attrs: [NSAttributedString.Key: Any]) {
             guard !string.isEmpty else { return }
-            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-            let size = (string as NSString).size(withAttributes: attributes)
-            (string as NSString).draw(at: NSPoint(x: x, y: frame.midY - size.height / 2), withAttributes: attributes)
+            let size = (string as NSString).size(withAttributes: attrs)
+            (string as NSString).draw(at: NSPoint(x: x, y: frame.midY - size.height / 2), withAttributes: attrs)
             x += ceil(size.width) + gap
         }
-        draw(row.label, font: labelFont, color: secondary)
-        draw(row.text, font: textFont, color: primary)
-        draw(row.comment, font: commentFont, color: secondary)
+        draw(row.label, attrs: highlighted ? highlightedLabelAttrs : normalLabelAttrs)
+        draw(row.text, attrs: highlighted ? highlightedTextAttrs : normalTextAttrs)
+        draw(row.comment, attrs: highlighted ? highlightedCommentAttrs : normalCommentAttrs)
     }
 
     override func mouseDown(with event: NSEvent) {

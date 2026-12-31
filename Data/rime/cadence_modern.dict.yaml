@@ -1,54 +1,18 @@
 # Rime dictionary
 # encoding: utf-8
 #
-# Curated modern Simplified Chinese terms (AI, software engineering, daily apps) for Cadence.
+# Curated modern Simplified Chinese terms absent from rime-ice cn_dicts/base.
 ---
 name: cadence_modern
-version: "1.0"
+version: "2.0"
 sort: by_weight
 ...
-语音识别	yu yin shi bie	10000
-输入法	shu ru fa	10000
 大模型	da mo xing	10000
-提示词	ti shi ci	10000
 中英切换	zhong ying qie huan	10000
-快捷键	kuai jie jian	10000
-候选词	hou xuan ci	10000
-润色	run se	10000
-微信	wei xin	10000
-支付宝	zhi fu bao	10000
-小红书	xiao hong shu	10000
 哔哩哔哩	bi li bi li	10000
-微服务	wei fu wu	10000
-上下文	shang xia wen	10000
-环境变量	huan jing bian liang	10000
-代码审查	dai ma shen cha	10000
-单元测试	dan yuan ce shi	10000
-集成测试	ji cheng ce shi	10000
-命令行	ming ling hang	10000
 工作流	gong zuo liu	10000
 智能体	zhi neng ti	10000
-开源	kai yuan	10000
-重构	chong gou	10000
-部署	bu shu	10000
-调试	tiao shi	10000
-接口	jie kou	10000
-后端	hou duan	10000
-前端	qian duan	10000
-数据库	shu ju ku	10000
-服务器	fu wu qi	10000
-客户端	ke hu duan	10000
-本地化	ben di hua	10000
-序列化	xu lie hua	10000
-并发	bing fa	10000
-异步	yi bu	10000
-回调	hui diao	10000
 容器化	rong qi hua	10000
 向量数据库	xiang liang shu ju ku	10000
-知识库	zhi shi ku	10000
 多模态	duo mo tai	10000
-微调	wei tiao	10000
-推理	tui li	10000
-词元	ci yuan	10000
 上下文窗口	shang xia wen chuang kou	10000
-拼音输入	pin yin shu ru	10000
