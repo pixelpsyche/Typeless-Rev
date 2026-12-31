@@ -829,4 +829,93 @@ final class CadenceInputController: IMKInputController {
         _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
         return rect
     }
+
+    // MARK: - Native macOS Input Source Menu
+
+    /// Injects Cadence controls directly into macOS's native Input Source menu (no separate tray icon required).
+    override func menu() -> NSMenu! {
+        Self.buildInputSourceMenu(
+            mode: InputStatus.mode,
+            rimeState: engine.state,
+            microphoneStatus: MicrophonePermission.status,
+            target: self)
+    }
+
+    /// Opens the native Settings window when invoked from System Settings > Keyboard > Input Sources.
+    override func showPreferences(_ sender: Any!) {
+        openSettingsFromMenu(sender)
+    }
+
+    /// Builds the flat IMK-compatible menu inserted into the system Input Source dropdown.
+    static func buildInputSourceMenu(
+        mode: InputMode,
+        rimeState: RimeEngine.State,
+        microphoneStatus: PermissionStatus,
+        target: AnyObject?
+    ) -> NSMenu {
+        let menu = NSMenu(title: "Cadence")
+        menu.autoenablesItems = false
+
+        func add(_ title: String, _ action: Selector?, enabled: Bool = true) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = target
+            item.isEnabled = enabled && action != nil
+            menu.addItem(item)
+        }
+
+        let switchTitle = mode == .english ? "Switch to 中文 (Pinyin)" : "Switch to English"
+        add(switchTitle, #selector(toggleModeFromMenu(_:)))
+
+        switch microphoneStatus {
+        case .allowed:
+            break
+        case .notDetermined:
+            add("Allow Microphone Access…", #selector(requestMicrophoneFromMenu(_:)))
+        case .denied:
+            add("Microphone Access Denied…", #selector(openMicrophoneSettingsFromMenu(_:)))
+        case .restricted:
+            add("Microphone Restricted", nil, enabled: false)
+        }
+
+        add("Cadence Settings…", #selector(openSettingsFromMenu(_:)))
+
+        let canRedeploy = rimeState == .ready || rimeState == .failed
+        let redeployTitle = rimeState == .deploying ? "Deploying Rime…" : "Redeploy Rime"
+        add(redeployTitle, #selector(redeployRimeFromMenu(_:)), enabled: canRedeploy)
+
+        add("About Cadence", #selector(showAboutFromMenu(_:)))
+
+        return menu
+    }
+
+    @objc func toggleModeFromMenu(_ sender: Any?) {
+        if let client = self.client() {
+            _ = switchMode(client: client)
+        } else {
+            NotificationCenter.default.post(name: .toggleInputModeRequested, object: nil)
+        }
+    }
+
+    @objc func requestMicrophoneFromMenu(_ sender: Any?) {
+        MicrophonePermission.request { _ in }
+    }
+
+    @objc func openMicrophoneSettingsFromMenu(_ sender: Any?) {
+        MicrophonePermission.openSettings()
+    }
+
+    @objc func openSettingsFromMenu(_ sender: Any?) {
+        Task { @MainActor in
+            SettingsWindowController.shared.show()
+        }
+    }
+
+    @objc func redeployRimeFromMenu(_ sender: Any?) {
+        engine.redeploy()
+    }
+
+    @objc func showAboutFromMenu(_ sender: Any?) {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
 }

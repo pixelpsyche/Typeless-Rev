@@ -3,7 +3,7 @@ import InputMethodKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var server: IMKServer?
-    private let statusMenu = StatusMenu()
+    private let statusMenu = StatusMenu.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard

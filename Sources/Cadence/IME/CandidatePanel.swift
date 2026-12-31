@@ -6,13 +6,14 @@ struct CandidateRow: Equatable {
     let comment: String
 }
 
-/// The floating candidate list in two layers of Liquid Glass: a dark, clear bar, and a blue glass
-/// capsule for the highlighted candidate. One panel is shared by every input controller; it never
-/// takes focus from the host app.
+/// The floating candidate list in two layers of native Liquid Glass: a clear appearance-adaptive
+/// bar, and an accent glass capsule for the highlighted candidate. One panel is shared by every
+/// input controller; it never takes focus from the host app.
 final class CandidatePanel {
     static let shared = CandidatePanel()
 
-    private let window: FloatingPanel
+    let window: FloatingPanel
+    private let outerGlass: AdaptiveGlassView
     private let bar = CandidateBarView()
     private var listView: CandidateListView { bar.list }
     private var hideTimer: Timer?
@@ -31,8 +32,10 @@ final class CandidatePanel {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        window.contentView = GlassStyle.makeGlass(cornerRadius: CandidateListView.cornerRadius, content: bar)
-        window.appearance = GlassStyle.appearance
+        outerGlass = GlassStyle.makeGlass(cornerRadius: CandidateListView.cornerRadius, content: bar)
+        window.contentView = outerGlass
+        // Follow system Light/Dark appearance automatically.
+        window.appearance = nil
     }
 
     /// Shows candidates below (or above, near a screen edge) `anchor`, the caret
@@ -70,6 +73,14 @@ final class CandidatePanel {
     var isVisible: Bool { window.isVisible }
     var highlightIsGlassHoldingText: Bool { bar.highlightIsGlassHoldingText }
     var pageBadgeText: String? { listView.pageBadge }
+    var usesGlass: Bool { outerGlass.style == .clear }
+    var appearance: NSAppearance? { window.appearance }
+
+    func setAppearance(_ appearance: NSAppearance?) {
+        window.appearance = appearance
+        outerGlass.refreshTint()
+        bar.refreshAppearance()
+    }
 
     func hide() {
         hideTimer?.invalidate()
@@ -80,6 +91,8 @@ final class CandidatePanel {
         let size = listView.contentSize
         bar.frame = NSRect(origin: .zero, size: size)
         bar.layoutHighlight()
+        outerGlass.refreshTint()
+        bar.refreshAppearance()
         window.setContentSize(size)
         window.setFrameOrigin(origin(for: size, anchor: anchor))
         window.orderFrontRegardless()
@@ -90,17 +103,59 @@ final class CandidatePanel {
     }
 }
 
+/// Clear optical Liquid Glass styling that adapts naturally to macOS Light and Dark modes.
 enum GlassStyle {
-    static let appearance = NSAppearance(named: .darkAqua)
-    static let tint = NSColor.black.withAlphaComponent(0.28)
+    static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
 
-    static func makeGlass(cornerRadius: CGFloat, content: NSView) -> NSGlassEffectView {
-        let glass = NSGlassEffectView()
+    static func surfaceTint(for appearance: NSAppearance) -> NSColor {
+        isDark(appearance)
+            ? NSColor(white: 0.08, alpha: 0.24)
+            : NSColor(white: 1.0, alpha: 0.34)
+    }
+
+    static func highlightTint(for appearance: NSAppearance) -> NSColor {
+        var resolved = NSColor.controlAccentColor
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = NSColor.controlAccentColor.withAlphaComponent(isDark(appearance) ? 0.78 : 0.90)
+        }
+        return resolved
+    }
+
+    static func makeGlass(
+        cornerRadius: CGFloat,
+        content: NSView,
+        tintProvider: @escaping (NSAppearance) -> NSColor = surfaceTint(for:)
+    ) -> AdaptiveGlassView {
+        let glass = AdaptiveGlassView(tintProvider: tintProvider)
         glass.style = .clear
-        glass.tintColor = tint
         glass.cornerRadius = cornerRadius
         glass.contentView = content
+        glass.refreshTint()
         return glass
+    }
+}
+
+/// `NSGlassEffectView` subclass that re-resolves its subtle optical tint whenever the system
+/// switches between Light and Dark appearances.
+final class AdaptiveGlassView: NSGlassEffectView {
+    var tintProvider: (NSAppearance) -> NSColor
+
+    init(tintProvider: @escaping (NSAppearance) -> NSColor = GlassStyle.surfaceTint(for:)) {
+        self.tintProvider = tintProvider
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func refreshTint() {
+        tintColor = tintProvider(effectiveAppearance)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshTint()
     }
 }
 
@@ -129,7 +184,7 @@ final class FloatingPanel: NSPanel {
 
 private final class CandidateBarView: NSView {
     let list = CandidateListView()
-    private let highlight = NSGlassEffectView()
+    private let highlight = AdaptiveGlassView(tintProvider: GlassStyle.highlightTint(for:))
     private let highlightRow = HighlightRowView()
 
     override var isFlipped: Bool { true }
@@ -137,10 +192,10 @@ private final class CandidateBarView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         highlight.style = .clear
-        highlight.tintColor = NSColor.controlAccentColor.withAlphaComponent(0.7)
         highlight.cornerRadius = CandidateListView.highlightRadius
         highlight.contentView = highlightRow
         highlight.isHidden = true
+        highlight.refreshTint()
         addSubview(list)
         addSubview(highlight)
     }
@@ -149,6 +204,17 @@ private final class CandidateBarView: NSView {
 
     func configure(rows: [CandidateRow], highlighted: Int?, pageBadge: String?) {
         list.configure(rows: rows, highlighted: highlighted, pageBadge: pageBadge)
+    }
+
+    func refreshAppearance() {
+        highlight.refreshTint()
+        list.needsDisplay = true
+        highlightRow.needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
     }
 
     func layoutHighlight() {
@@ -197,16 +263,18 @@ private final class CandidateListView: NSView {
     private var frames: [NSRect] = []
     private var badgeFrame = NSRect.zero
 
-    private static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    private static let textFont = NSFont.systemFont(ofSize: 17)
-    private static let commentFont = NSFont.systemFont(ofSize: 12)
+    private static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    private static let textFont = NSFont.systemFont(ofSize: 16, weight: .regular)
+    private static let highlightedTextFont = NSFont.systemFont(ofSize: 16, weight: .medium)
+    private static let commentFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
     private static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+
     private static let labelMeasureAttrs: [NSAttributedString.Key: Any] = [.font: labelFont]
-    private static let textMeasureAttrs: [NSAttributedString.Key: Any] = [.font: textFont]
+    private static let textMeasureAttrs: [NSAttributedString.Key: Any] = [.font: highlightedTextFont]
     private static let commentMeasureAttrs: [NSAttributedString.Key: Any] = [.font: commentFont]
     private static let badgeAttrs: [NSAttributedString.Key: Any] = [
         .font: badgeFont,
-        .foregroundColor: NSColor.tertiaryLabelColor,
+        .foregroundColor: NSColor.secondaryLabelColor,
     ]
     private static let normalLabelAttrs: [NSAttributedString.Key: Any] = [
         .font: labelFont,
@@ -222,27 +290,25 @@ private final class CandidateListView: NSView {
     ]
     private static let highlightedLabelAttrs: [NSAttributedString.Key: Any] = [
         .font: labelFont,
-        .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.84),
     ]
     private static let highlightedTextAttrs: [NSAttributedString.Key: Any] = [
-        .font: textFont,
+        .font: highlightedTextFont,
         .foregroundColor: NSColor.white,
     ]
     private static let highlightedCommentAttrs: [NSAttributedString.Key: Any] = [
         .font: commentFont,
-        .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.84),
     ]
-    private static let rowHeight: CGFloat = ceil(textFont.boundingRectForFont.height) + 4
+    private static let rowHeight: CGFloat = ceil(highlightedTextFont.boundingRectForFont.height) + 6
 
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 15
     private static let inset: CGFloat = 5
     static var highlightRadius: CGFloat { cornerRadius - inset }
     private let outerPadding = NSSize(width: CandidateListView.inset, height: CandidateListView.inset)
-    private static let itemPadding: CGFloat = 8
-    private static let gap: CGFloat = 4
-    private var itemPadding: CGFloat { Self.itemPadding }
-    private var gap: CGFloat { Self.gap }
-    private let itemSpacing: CGFloat = 2
+    private static let itemPadding: CGFloat = 10
+    private static let gap: CGFloat = 5
+    private let itemSpacing: CGFloat = 3
 
     override var isFlipped: Bool { true }
 
@@ -277,16 +343,17 @@ private final class CandidateListView: NSView {
         for row in rows {
             let labelWidth = width(of: row.label, attrs: Self.labelMeasureAttrs)
             let commentWidth = width(of: row.comment, attrs: Self.commentMeasureAttrs)
-            var w = itemPadding * 2 + width(of: row.text, attrs: Self.textMeasureAttrs)
-            if labelWidth > 0 { w += labelWidth + gap }
-            if commentWidth > 0 { w += commentWidth + gap }
+            // Measure with highlightedTextFont so moving selection never shifts candidate frames.
+            var w = Self.itemPadding * 2 + width(of: row.text, attrs: Self.textMeasureAttrs)
+            if labelWidth > 0 { w += labelWidth + Self.gap }
+            if commentWidth > 0 { w += commentWidth + Self.gap }
             frames.append(NSRect(x: x, y: outerPadding.height, width: w, height: rowHeight))
             x += w + itemSpacing
         }
         var right = frames.last?.maxX ?? outerPadding.width
         if let pageBadge, !pageBadge.isEmpty {
-            let badgeW = width(of: pageBadge, attrs: Self.badgeAttrs) + 10
-            badgeFrame = NSRect(x: right + 2, y: outerPadding.height, width: badgeW, height: rowHeight)
+            let badgeW = width(of: pageBadge, attrs: Self.badgeAttrs) + 20
+            badgeFrame = NSRect(x: right, y: outerPadding.height, width: badgeW, height: rowHeight)
             right = badgeFrame.maxX
         } else {
             badgeFrame = .zero
@@ -299,24 +366,52 @@ private final class CandidateListView: NSView {
             Self.draw(row, in: frames[i], highlighted: false)
         }
         if let pageBadge, !pageBadge.isEmpty, badgeFrame != .zero {
+            let dividerHeight: CGFloat = 13
+            let dividerRect = NSRect(
+                x: badgeFrame.minX,
+                y: badgeFrame.midY - dividerHeight / 2,
+                width: 1,
+                height: dividerHeight)
+            NSColor.separatorColor.withAlphaComponent(0.38).setFill()
+            dividerRect.fill()
+
             let size = (pageBadge as NSString).size(withAttributes: Self.badgeAttrs)
+            let textX = badgeFrame.minX + 1 + (badgeFrame.width - 1 - size.width) / 2
             (pageBadge as NSString).draw(
-                at: NSPoint(x: badgeFrame.minX + 4, y: badgeFrame.midY - size.height / 2),
+                at: NSPoint(x: textX, y: badgeFrame.midY - size.height / 2),
                 withAttributes: Self.badgeAttrs)
         }
     }
 
     static func draw(_ row: CandidateRow, in frame: NSRect, highlighted: Bool) {
+        let activeTextFont = highlighted ? highlightedTextFont : textFont
+        let textAttrs = highlighted ? highlightedTextAttrs : normalTextAttrs
+        let labelAttrs = highlighted ? highlightedLabelAttrs : normalLabelAttrs
+        let commentAttrs = highlighted ? highlightedCommentAttrs : normalCommentAttrs
+
+        let textSize = (row.text as NSString).size(withAttributes: textAttrs)
+        let textTop = frame.midY - textSize.height / 2
+        // Optical baseline alignment for index digits and comments relative to the main glyph.
+        let baselineY = textTop + activeTextFont.ascender
+
         var x = frame.minX + itemPadding
-        func draw(_ string: String, attrs: [NSAttributedString.Key: Any]) {
-            guard !string.isEmpty else { return }
-            let size = (string as NSString).size(withAttributes: attrs)
-            (string as NSString).draw(at: NSPoint(x: x, y: frame.midY - size.height / 2), withAttributes: attrs)
+
+        if !row.label.isEmpty {
+            let size = (row.label as NSString).size(withAttributes: labelAttrs)
+            let labelY = baselineY - labelFont.ascender - 0.5
+            (row.label as NSString).draw(at: NSPoint(x: x, y: labelY), withAttributes: labelAttrs)
             x += ceil(size.width) + gap
         }
-        draw(row.label, attrs: highlighted ? highlightedLabelAttrs : normalLabelAttrs)
-        draw(row.text, attrs: highlighted ? highlightedTextAttrs : normalTextAttrs)
-        draw(row.comment, attrs: highlighted ? highlightedCommentAttrs : normalCommentAttrs)
+
+        if !row.text.isEmpty {
+            (row.text as NSString).draw(at: NSPoint(x: x, y: textTop), withAttributes: textAttrs)
+            x += ceil(textSize.width) + gap
+        }
+
+        if !row.comment.isEmpty {
+            let commentY = baselineY - commentFont.ascender
+            (row.comment as NSString).draw(at: NSPoint(x: x, y: commentY), withAttributes: commentAttrs)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

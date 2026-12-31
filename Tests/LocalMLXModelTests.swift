@@ -3,10 +3,34 @@ import Testing
 import CadenceCore
 
 @Suite struct LocalMLXModelTests {
-    @Test func testDefaultModelIsQwen3_0_6B() {
-        #expect(LocalMLXModel.defaultModel == .qwen3_0_6b)
-        #expect(LocalMLXModel.qwen3_0_6b.parameterBillions == 0.6)
-        #expect(LocalMLXModel.qwen3_0_6b.repository == "mlx-community/Qwen3-0.6B-4bit")
+    @Test func testCatalogContainsOnlyMiniCPM5AndNanbeige43() {
+        #expect(LocalMLXModel.allCases == [.minicpm5_1b, .nanbeige43_3b])
+        #expect(LocalMLXModel.defaultModel == .minicpm5_1b)
+    }
+
+    @Test func testMiniCPM5_1BMetadataAndURLs() {
+        let model = LocalMLXModel.minicpm5_1b
+        #expect(model.parameterBillions == 1.0)
+        #expect(!model.isAllowlistedException)
+        #expect(LocalMLXModel.isAllowed(model))
+        #expect(model.repository == "openbmb/MiniCPM5-1B-MLX")
+        #expect(model.revision == "c973e24a2c77861038301f4e27d1b34a5931fc91")
+        #expect(model.sourceURL.absoluteString == "https://huggingface.co/openbmb/MiniCPM5-1B")
+        #expect(
+            model.downloadBaseURL.absoluteString
+                == "https://huggingface.co/openbmb/MiniCPM5-1B-MLX/resolve/c973e24a2c77861038301f4e27d1b34a5931fc91")
+        #expect(model.supportsThinkingToggle)
+        #expect(model.weightsFile.sha256 == "a23e0c5c79944a0b2cc92cb9ab79376b4dce41e2312383727e21ee43fe19cb4f")
+        #expect(model.weightsFile.expectedBytes == 608_026_621)
+
+        let configNames = Set(model.configFiles.map(\.name))
+        #expect(configNames.contains("config.json"))
+        #expect(configNames.contains("generation_config.json"))
+        #expect(configNames.contains("tokenizer_config.json"))
+        #expect(configNames.contains("chat_template.jinja"))
+        #expect(configNames.contains("tokenizer.json"))
+        let tokenizerFile = model.configFiles.first { $0.name == "tokenizer.json" }
+        #expect(tokenizerFile?.sha256 == "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81")
     }
 
     @Test func testCatalogPassesPolicyValidation() throws {
@@ -17,7 +41,6 @@ import CadenceCore
             if !model.isAllowlistedException {
                 #expect(model.parameterBillions < LocalMLXModel.maxAllowedParametersBillions)
             }
-            #expect(model.repository.hasPrefix("mlx-community/"))
             #expect(model.revision.count == 40)
             #expect(model.weightsFile.sha256?.count == 64)
             #expect(model.downloadBaseURL.absoluteString.hasPrefix("https://huggingface.co/\(model.repository)/resolve/\(model.revision)"))
@@ -30,9 +53,7 @@ import CadenceCore
         #expect(LocalMLXModel.maxAllowedParametersBillions == 2.0)
 
         // Strictly under 2.0B allowed.
-        #expect(LocalMLXModel.isAllowed(parameterBillions: 0.6))
-        #expect(LocalMLXModel.isAllowed(parameterBillions: 1.5))
-        #expect(LocalMLXModel.isAllowed(parameterBillions: 1.7))
+        #expect(LocalMLXModel.isAllowed(parameterBillions: 1.0))
         #expect(LocalMLXModel.isAllowed(parameterBillions: 1.99))
 
         // Invalid, 2.0B boundary, and >= 2.0B rejected.
@@ -76,13 +97,6 @@ import CadenceCore
         #expect(configNames.contains("tokenizer.json"))
         let tokenizerFile = nanbeige.configFiles.first { $0.name == "tokenizer.json" }
         #expect(tokenizerFile?.sha256 == "1d858a0fc007f22af6ae18bfa1ae52d30e398aa9cd1ea06e7777176869346a3f")
-    }
-
-    @Test func testThinkingToggleFlagMatchesModelFamily() {
-        #expect(LocalMLXModel.qwen3_0_6b.supportsThinkingToggle)
-        #expect(LocalMLXModel.qwen3_1_7b.supportsThinkingToggle)
-        #expect(LocalMLXModel.nanbeige43_3b.supportsThinkingToggle)
-        #expect(!LocalMLXModel.qwen25_1_5b.supportsThinkingToggle)
     }
 
     @Test func testRefinementEngineCases() {

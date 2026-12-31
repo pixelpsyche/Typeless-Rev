@@ -31,6 +31,7 @@ import CadenceCore
     @Test func testAcceptStripsWrappersQuotesAndFences() {
         #expect(RefinePrompt.accept("<think>\nhmm\n</think>\n```text\nHello world.\n```", for: "hello world") == "Hello world.")
         #expect(RefinePrompt.accept("<transcript>\n\"Hello world.\"\n</transcript>", for: "hello world") == "Hello world.")
+        #expect(RefinePrompt.accept("<transcript>Hello world.", for: "hello world") == "Hello world.")
         #expect(RefinePrompt.accept("<think>\nstill thinking without closing", for: "hello world") == nil)
     }
 

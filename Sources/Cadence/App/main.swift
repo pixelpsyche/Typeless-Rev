@@ -4,7 +4,8 @@ import Cocoa
 // Developer entry points; the system launches the input method with no arguments.
 //   --selftest          exercise the embedded librime and bilingual typing rules, then exit
 //   --selftest-speech   transcribe synthesized speech through the voice pipeline, then exit
-//   --selftest-ui       build the menu bar menu and HUD, check them, then exit
+//   --selftest-ui       build the menu bar menu, Settings window, HUD, and candidate bar, check them, then exit
+//   --screenshot-ui DIR render PNG screenshots of the Settings window, candidate bar, and Voice HUD into DIR, then exit
 //   --selftest-mlx [--model <id>]   install (if needed) and exercise local MLX GPU refinement, then exit
 //   --install-mlx-model [<id>]      download and verify a curated local MLX model, then exit
 //   --refine-mlx TEXT [--model <id>] [--mode polish|correct|en|zh] [--before CONTEXT] [--app BUNDLE-ID]
@@ -15,6 +16,10 @@ import Cocoa
 if CommandLine.arguments.contains("--selftest") { exit(SelfTest.run()) }
 if CommandLine.arguments.contains("--selftest-speech") { exit(SpeechSelfTest.run()) }
 if CommandLine.arguments.contains("--selftest-ui") { exit(UISelfTest.run()) }
+if let i = CommandLine.arguments.firstIndex(of: "--screenshot-ui") {
+    let dir = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : "build/ui-screenshots"
+    exit(UISelfTest.captureScreenshots(to: dir))
+}
 if CommandLine.arguments.contains("--selftest-mlx") {
     let modelID = CommandLine.arguments.firstIndex(of: "--model").flatMap { idx in
         idx + 1 < CommandLine.arguments.count ? CommandLine.arguments[idx + 1] : nil

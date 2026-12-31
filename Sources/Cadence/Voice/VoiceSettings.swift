@@ -35,6 +35,7 @@ enum VoiceSettings {
     static let autoSpaceCNENKey = "autoSpaceCNEN"
     static let fuzzyPinyinKey = "fuzzyPinyin"
     static let pinyinPredictionKey = "pinyinPrediction"
+    static let showMenuBarIconKey = "showMenuBarIcon"
 
     /// Choices for automatic MLX model unload after idle (`0` = never).
     static let idleUnloadChoices: [(minutes: Int, title: String)] = [
@@ -253,5 +254,15 @@ enum VoiceSettings {
 
     static func setPinyinPrediction(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: pinyinPredictionKey)
+    }
+
+    /// Whether to show an additional standalone menu bar tray icon. Defaults to `false` so
+    /// Cadence lives cleanly inside macOS's native Input Source menu without taking extra tray space.
+    static var showMenuBarIcon: Bool {
+        UserDefaults.standard.bool(forKey: showMenuBarIconKey)
+    }
+
+    static func setShowMenuBarIcon(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: showMenuBarIconKey)
     }
 }
