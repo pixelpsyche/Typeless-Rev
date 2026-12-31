@@ -23,13 +23,6 @@ enum Recognition {
     }
 }
 
-/// Asks Whisper for the final text of an utterance. Apple's recognizer still runs: it shows the
-/// live text, and its final text stands whenever Whisper has nothing.
-struct WhisperRequest {
-    let prompt: String?
-    let language: String?
-}
-
 /// One push-to-talk utterance: audio in, live transcript out.
 ///
 /// A new session is made for every utterance and never reused, so a callback can
@@ -51,8 +44,6 @@ final class VoiceSession {
 
     /// The transcript so far (finalized text plus the current volatile guess).
     var onText: ((String) -> Void)?
-    /// Fires when Whisper begins post-capture transcription of the recorded audio.
-    var onTranscribing: (() -> Void)?
     /// The final transcript, after `finish()`. Fires at most once; may be empty.
     var onFinish: ((String) -> Void)?
     var onFailure: ((VoiceError) -> Void)?
@@ -66,13 +57,10 @@ final class VoiceSession {
     private let longForm: Bool
     private let silenceTimeout: Duration?
     private let hints: [String]
-    private let whisper: WhisperRequest?
-    private let recorder: SampleRecorder?
     private let feed: AudioFeed
     private let finalizeTimeout: Duration
 
     private var phase = Phase.idle
-    private var cancelled = false
     private var tracks: [RecognitionTrack]
     private(set) var detectedLanguage: SpeechLanguage?
     var confidences: [Double?] { tracks.map(\.confidence) }
@@ -95,7 +83,7 @@ final class VoiceSession {
 
     init(
         recognition: Recognition, model: SpeechModel = .dictation, longForm: Bool = false,
-        hints: [String] = [], whisper: WhisperRequest? = nil, feed: AudioFeed = MicrophoneFeed(),
+        hints: [String] = [], feed: AudioFeed = MicrophoneFeed(),
         finalizeTimeout: Duration = .seconds(3), silenceTimeout: Duration? = nil
     ) {
         self.recognition = recognition
@@ -103,14 +91,6 @@ final class VoiceSession {
         self.longForm = longForm
         self.silenceTimeout = silenceTimeout
         self.hints = hints
-        self.whisper = whisper
-        if whisper != nil, let microphone = feed as? MicrophoneFeed {
-            let recorder = SampleRecorder()
-            microphone.recorder = recorder
-            self.recorder = recorder
-        } else {
-            self.recorder = nil
-        }
         self.tracks = Array(repeating: RecognitionTrack(), count: recognition.locales.count)
         self.feed = feed
         self.finalizeTimeout = finalizeTimeout
@@ -159,7 +139,6 @@ final class VoiceSession {
     }
 
     func cancel() {
-        cancelled = true
         guard phase != .done else { return }
         phase = .done
         teardown()
@@ -325,25 +304,7 @@ final class VoiceSession {
         teardown()
         let text = tracks[chooseWinner()].text.trimmingCharacters(in: .whitespacesAndNewlines)
         logSummary("finished", characters: text.count)
-        guard let whisper, let samples = recorder?.recorded,
-            Double(samples.count) / 16_000 >= WhisperText.minimumSeconds, !WhisperText.isSilent(samples)
-        else {
-            onFinish?(text)
-            return
-        }
-        onTranscribing?()
-        let seconds = Double(samples.count) / 16_000
-        let timeout = Duration.milliseconds(min(8_000, 2_000 + Int(seconds * 150)))
-        Task {
-            let better = await WhisperEngine.shared.transcribe(
-                samples, prompt: whisper.prompt, language: whisper.language, timeout: timeout)
-            await MainActor.run {
-                guard !self.cancelled else { return }
-                Log.ime.info(
-                    "voice engine: \(better == nil ? "apple (whisper had nothing)" : "whisper", privacy: .public), apple \(text.count) characters, whisper \(better?.count ?? 0)")
-                self.onFinish?(better ?? text)
-            }
-        }
+        onFinish?(text)
     }
 
     private func logSummary(_ outcome: String, characters: Int) {

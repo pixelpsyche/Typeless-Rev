@@ -1,11 +1,11 @@
 import CadenceCore
 import Foundation
 
-/// Steps optional speech models down when macOS reports memory pressure, and lets them back up
-/// once normal pressure has lasted (`MemoryTierTracker`).
+/// Steps optional on-device MLX refinement models down when macOS reports memory pressure, and
+/// lets them back up once normal pressure has lasted (`MemoryTierTracker`).
 ///
-/// - Tier 0: Whisper allowed.
-/// - Tier 1: Whisper unloaded (Apple's on-device speech recognizer handles final text).
+/// - Tier 0: Local MLX model allowed.
+/// - Tier 1: Local MLX model unloaded (raw Apple speech or external CLI handles final text).
 final class MemoryGovernor {
     static let shared = MemoryGovernor()
 
@@ -60,8 +60,8 @@ final class MemoryGovernor {
         Self.tier = target
         var unloaded: [String] = []
         if target >= 1, old < 1 {
-            Task { await WhisperEngine.shared.unload() }
-            unloaded.append("whisper")
+            Task { await MLXRefiner.shared.unload() }
+            unloaded.append("mlx")
         }
         Log.app.info(
             "memory: tier \(old) -> \(target) (\(self.tracker.pressure.rawValue, privacy: .public)), unloaded \(unloaded.isEmpty ? "nothing" : unloaded.joined(separator: ", "), privacy: .public)")

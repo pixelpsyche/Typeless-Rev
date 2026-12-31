@@ -32,7 +32,7 @@ final class CadenceInputController: IMKInputController {
     private var voiceToggled = false
     private var voice: VoiceSession?
     private var voiceReleased = false
-    /// Shift held when the key was released: commit raw transcript and skip external CLI refinement.
+    /// Shift held when the key was released: commit raw transcript and skip refinement.
     private var skipRefine = false
     private var pendingRefine: PendingRefine?
     private var dictation: DictationContext?
@@ -40,9 +40,22 @@ final class CadenceInputController: IMKInputController {
     private var toggleObserver: NSObjectProtocol?
 
     private struct PendingRefine {
+        enum Engine {
+            case localMLX
+            case externalCLI
+        }
+
         let id: UUID
+        let engine: Engine
         let raw: String
         let context: DictationContext?
+    }
+
+    private static func cancelPendingRefine(_ pending: PendingRefine) {
+        switch pending.engine {
+        case .localMLX: MLXRefiner.shared.cancel(id: pending.id)
+        case .externalCLI: AgentRefiner.shared.cancel(id: pending.id)
+        }
     }
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
@@ -62,7 +75,7 @@ final class CadenceInputController: IMKInputController {
             DispatchQueue.main.async { voice.cancel() }
         }
         if let pendingRefine {
-            AgentRefiner.shared.cancel(id: pendingRefine.id)
+            Self.cancelPendingRefine(pendingRefine)
         }
     }
 
@@ -122,7 +135,7 @@ final class CadenceInputController: IMKInputController {
 
     override func commitComposition(_ sender: Any!) {
         if let pending = pendingRefine {
-            AgentRefiner.shared.cancel(id: pending.id)
+            Self.cancelPendingRefine(pending)
             pendingRefine = nil
             setVoiceIdle()
             if let client = sender as? IMKTextInput {
@@ -459,7 +472,7 @@ final class CadenceInputController: IMKInputController {
         case .keyDown:
             modifierTap.interrupt()
             if let pending = pendingRefine {
-                AgentRefiner.shared.cancel(id: pending.id)
+                Self.cancelPendingRefine(pending)
                 finishRefine(id: pending.id, refined: nil)
                 return nil
             }
@@ -508,18 +521,10 @@ final class CadenceInputController: IMKInputController {
         let model = VoiceSettings.speechModel
         let session = VoiceSession(
             recognition: recognition, model: model, longForm: toggled, hints: hints,
-            whisper: whisperRequest(context, hints: hints),
             silenceTimeout: toggled ? VoiceSettings.toggleSilenceTimeout : nil)
         session.onText = { [weak self, weak session] text in
             guard let self, let session, self.voice === session else { return }
             self.showVoiceText(text)
-        }
-        session.onTranscribing = { [weak self, weak session] in
-            guard let self, let session, self.voice === session else { return }
-            VoiceStatus.phase = .transcribing
-            if let currentClient = self.client() {
-                VoiceHUD.shared.show(.transcribing, anchor: self.caretRect(currentClient))
-            }
         }
         session.onFinish = { [weak self, weak session] text in
             guard let self, let session, self.voice === session else { return }
@@ -538,27 +543,14 @@ final class CadenceInputController: IMKInputController {
         voiceToggled = toggled
         voiceReleased = false
         skipRefine = false
+        if VoiceSettings.refinementEngine == .localMLX, MLXRefiner.isAvailable {
+            Task { await MLXRefiner.shared.warmUp() }
+        }
         Log.ime.info(
             "voice start in \(client.bundleIdentifier() ?? "?", privacy: .public), \(hints.count) hint terms, \(toggled ? "toggle" : "hold", privacy: .public)")
         VoiceStatus.phase = .listening
         VoiceHUD.shared.show(.listening, anchor: caretRect(client))
         session.start()
-    }
-
-    private func whisperRequest(_ context: DictationContext, hints: [String]) -> WhisperRequest? {
-        guard VoiceSettings.speechEngine == .whisper else { return nil }
-        guard WhisperEngine.isReady else {
-            let reason =
-                !WhisperEngine.isInstalled ? "not installed"
-                : VoiceSettings.whisperOffloaded ? "offloaded"
-                : MemoryGovernor.tier > 0 ? "paused by memory pressure" : "not loaded yet"
-            Log.ime.info("voice engine: apple, whisper \(reason, privacy: .public)")
-            Task { await WhisperEngine.shared.warmUp() }
-            return nil
-        }
-        return WhisperRequest(
-            prompt: WhisperText.prompt(before: context.before, hints: hints),
-            language: WhisperText.language(for: VoiceSettings.localeIdentifier, autoDetect: VoiceSettings.autoDetect))
     }
 
     private func captureContext(_ client: IMKTextInput) -> DictationContext {
@@ -638,20 +630,54 @@ final class CadenceInputController: IMKInputController {
         if text.isEmpty {
             setVoiceIdle()
             clearMarkedText(client)
-        } else if !skipRefine, VoiceSettings.agentBackend != .off, let target = AgentRefiner.activeBackend() {
-            beginRefine(raw: text, context: context, backend: target.backend, client: client)
-        } else {
+            return
+        }
+        guard !skipRefine else {
+            setVoiceIdle()
+            insertVoiceText(text, context: context, client: client)
+            return
+        }
+
+        switch VoiceSettings.refinementEngine {
+        case .localMLX:
+            if MLXRefiner.isAvailable {
+                beginLocalMLXRefine(raw: text, context: context, client: client)
+            } else {
+                Log.ime.info("local MLX unavailable; committing raw speech transcript")
+                setVoiceIdle()
+                insertVoiceText(text, context: context, client: client)
+            }
+        case .externalCLI:
+            if VoiceSettings.agentBackend != .off, let target = AgentRefiner.activeBackend() {
+                beginAgentRefine(raw: text, context: context, backend: target.backend, client: client)
+            } else {
+                setVoiceIdle()
+                insertVoiceText(text, context: context, client: client)
+            }
+        case .off:
             setVoiceIdle()
             insertVoiceText(text, context: context, client: client)
         }
     }
 
-    private func beginRefine(raw: String, context: DictationContext?, backend: AgentBackend, client: IMKTextInput) {
+    private func beginLocalMLXRefine(raw: String, context: DictationContext?, client: IMKTextInput) {
         let id = UUID()
         let mode = VoiceSettings.refineMode
-        pendingRefine = PendingRefine(id: id, raw: raw, context: context)
-        VoiceStatus.phase = .refining(backend)
-        VoiceHUD.shared.show(.refining(backend), anchor: caretRect(client))
+        pendingRefine = PendingRefine(id: id, engine: .localMLX, raw: raw, context: context)
+        VoiceStatus.phase = .refining("MLX")
+        VoiceHUD.shared.show(.refining("MLX"), anchor: caretRect(client))
+        Task {
+            let result = await MLXRefiner.shared.refine(id: id, transcript: raw, mode: mode, context: context)
+            await MainActor.run { self.finishRefine(id: id, refined: result.accepted) }
+        }
+    }
+
+    private func beginAgentRefine(raw: String, context: DictationContext?, backend: AgentBackend, client: IMKTextInput) {
+        let id = UUID()
+        let mode = VoiceSettings.refineMode
+        pendingRefine = PendingRefine(id: id, engine: .externalCLI, raw: raw, context: context)
+        VoiceStatus.phase = .refining(backend.shortName)
+        VoiceHUD.shared.show(.refining(backend.shortName), anchor: caretRect(client))
         Task {
             let result = await AgentRefiner.shared.refine(id: id, transcript: raw, mode: mode, context: context)
             await MainActor.run { self.finishRefine(id: id, refined: result.accepted) }

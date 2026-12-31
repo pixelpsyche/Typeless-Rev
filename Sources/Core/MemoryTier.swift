@@ -5,10 +5,10 @@ public enum MemoryPressure: String, Equatable, Sendable {
     case normal, warning, critical
 }
 
-/// How far optional speech models step down under memory pressure:
+/// How far optional on-device refinement models step down under memory pressure:
 ///
-/// - 0: Whisper allowed (as the user chose).
-/// - 1: Whisper unloaded (Apple's on-device speech recognizer handles final text).
+/// - 0: Local MLX model allowed (as the user chose).
+/// - 1: Local MLX model unloaded (raw Apple speech or external CLI handles final text).
 ///
 /// Escalates immediately on warning or critical pressure, and recovers only after
 /// `recoverAfter` of sustained normal pressure so brief dips do not thrash weights.

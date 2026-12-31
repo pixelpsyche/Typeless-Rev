@@ -52,6 +52,44 @@ for bundle in "$BIN_DIR"/*.bundle; do
 done
 shopt -u nullglob
 
+# Supply prebuilt MLX Metal shader library when built without Xcode's `metal` compiler.
+# mlx-swift Cmlx resolves `../Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib`
+# relative to `Contents/MacOS/Cadence` (and via SwiftPM bundle lookup).
+MLX_BUNDLE="$APP/Contents/Resources/mlx-swift_Cmlx.bundle"
+MLX_METALLIB="$MLX_BUNDLE/Contents/Resources/default.metallib"
+if [[ ! -f "$MLX_METALLIB" ]]; then
+  if [[ ! -f "$ROOT/vendor/mlx/mlx.metallib" ]]; then
+    echo "error: vendor/mlx/mlx.metallib is missing; run scripts/fetch-vendor.sh" >&2
+    exit 1
+  fi
+  mkdir -p "$MLX_BUNDLE/Contents/Resources"
+  cat >"$MLX_BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.ml-explore.mlx-swift.Cmlx</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>mlx-swift_Cmlx</string>
+  <key>CFBundlePackageType</key>
+  <string>BNDL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.32.5</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+</dict>
+</plist>
+PLIST
+  cp "$ROOT/vendor/mlx/mlx.metallib" "$MLX_METALLIB"
+fi
+
 "$ROOT/scripts/bundle-rime.sh" "$APP" >&2
+
+[[ -f "$MLX_METALLIB" ]] || { echo "error: bundled MLX default.metallib is missing" >&2; exit 1; }
 
 echo "$APP"

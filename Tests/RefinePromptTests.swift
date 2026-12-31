@@ -17,11 +17,21 @@ import CadenceCore
         #expect(instructions.contains(AppStyle.code.hint!))
         #expect(instructions.contains("«func run()»"))
         #expect(instructions.contains("«return true»"))
+
+        // Compact local MLX prompt matches script so <2B models never bleed Chinese examples into English.
+        let enLocal = RefinePrompt.localInstructions(for: "um meet at three pm", mode: .polish, style: .plain)
+        #expect(enLocal.contains("strictly in English"))
+        #expect(!enLocal.contains("三点半"))
+
+        let zhLocal = RefinePrompt.localInstructions(for: "嗯 我们 把 Swift 代码 重构 一下", mode: .polish, style: .plain)
+        #expect(zhLocal.contains("书面中文"))
+        #expect(zhLocal.contains("英文单词"))
     }
 
     @Test func testAcceptStripsWrappersQuotesAndFences() {
         #expect(RefinePrompt.accept("<think>\nhmm\n</think>\n```text\nHello world.\n```", for: "hello world") == "Hello world.")
         #expect(RefinePrompt.accept("<transcript>\n\"Hello world.\"\n</transcript>", for: "hello world") == "Hello world.")
+        #expect(RefinePrompt.accept("<think>\nstill thinking without closing", for: "hello world") == nil)
     }
 
     @Test func testAcceptKeepsIntentionalQuotesWhenInputWasQuoted() {
@@ -51,5 +61,10 @@ import CadenceCore
         #expect(RefinePrompt.timeout(for: "") == .milliseconds(30_000))
         #expect(RefinePrompt.timeout(for: String(repeating: "a", count: 100)) == .milliseconds(32_500))
         #expect(RefinePrompt.timeout(for: String(repeating: "字", count: 2_000)) == .milliseconds(50_000))
+        #expect(RefinePrompt.localTimeout(for: "") == .milliseconds(4_000))
+        #expect(RefinePrompt.localTimeout(for: String(repeating: "a", count: 100), scale: 1.5) == .milliseconds(9_750))
+        #expect(RefinePrompt.maxTokens(for: "hi") == 48)
+        #expect(RefinePrompt.maxTokens(for: String(repeating: "字", count: 500)) == 512)
+        #expect(RefinePrompt.maxTokens(for: String(repeating: "字", count: 50), mode: .translateToEnglish) == 232)
     }
 }

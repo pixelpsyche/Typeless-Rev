@@ -4,8 +4,7 @@ import Foundation
 enum VoicePhase: Equatable {
     case idle
     case listening
-    case transcribing
-    case refining(AgentBackend)
+    case refining(String)
 }
 
 extension Notification.Name {
