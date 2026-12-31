@@ -92,9 +92,7 @@ struct MLXModelInfo: Identifiable, Equatable {
     var id: String { model.id }
     var name: String {
         switch model {
-        case .qwen3_0_6b: return "Qwen3 0.6B"
-        case .qwen25_1_5b: return "Qwen2.5 1.5B"
-        case .qwen3_1_7b: return "Qwen3 1.7B"
+        case .minicpm5_1b: return "MiniCPM5 1B"
         case .nanbeige43_3b: return "Nanbeige 4.3 3B"
         }
     }
@@ -111,12 +109,8 @@ struct MLXModelInfo: Identifiable, Equatable {
 
     static let curated: [MLXModelInfo] = LocalMLXModel.allCases.map { model in
         switch model {
-        case .qwen3_0_6b:
+        case .minicpm5_1b:
             return MLXModelInfo(model: model, quantization: "4-bit", note: "Fast")
-        case .qwen25_1_5b:
-            return MLXModelInfo(model: model, quantization: "4-bit", note: nil)
-        case .qwen3_1_7b:
-            return MLXModelInfo(model: model, quantization: "4-bit", note: nil)
         case .nanbeige43_3b:
             return MLXModelInfo(model: model, quantization: "OptiQ 4-bit", note: "Looped 3B")
         }
@@ -387,6 +381,14 @@ final class SettingsStore {
         }
     }
 
+    var showMenuBarIcon = false {
+        didSet {
+            guard !isReloading else { return }
+            VoiceSettings.setShowMenuBarIcon(showMenuBarIcon)
+            StatusMenu.shared.setVisible(showMenuBarIcon)
+        }
+    }
+
     var rimeState: RimeEngine.State = .idle
 
     // MARK: - Voice
@@ -554,6 +556,7 @@ final class SettingsStore {
         autoSpaceCNEN = VoiceSettings.autoSpaceCNEN
         fuzzyPinyin = VoiceSettings.fuzzyPinyin
         pinyinPrediction = VoiceSettings.pinyinPrediction
+        showMenuBarIcon = VoiceSettings.showMenuBarIcon
         rimeState = RimeEngine.shared.state
 
         pushToTalkKey = VoiceSettings.pushToTalkKey

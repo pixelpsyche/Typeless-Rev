@@ -1,11 +1,18 @@
 import CadenceCore
 import Cocoa
 
-/// Minimal menu bar control surface. Detailed preferences live in the native Settings window.
+/// Optional standalone menu bar tray item.
+///
+/// By default (`VoiceSettings.showMenuBarIcon == false`), Cadence does NOT claim an extra tray icon —
+/// its controls live natively inside macOS's system Input Source menu (`CadenceInputController.menu()`).
+/// Users who prefer an additional tray icon can enable it in Settings.
 final class StatusMenu: NSObject, NSMenuDelegate {
-    let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    static let shared = StatusMenu()
+
+    private(set) var statusItem: NSStatusItem?
     let menu = NSMenu()
     private let engine = RimeEngine.shared
+    private var installed = false
 
     /// Injectable for headless UI self-tests; defaults to live microphone permission status.
     var microphoneStatusProvider: () -> PermissionStatus = { MicrophonePermission.status }
@@ -13,20 +20,38 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     var speechDataFailed = false
     var autoRefreshSpeechData = true
 
-    func install() {
-        menu.delegate = self
-        menu.autoenablesItems = false
-        statusItem.menu = menu
-        statusItem.button?.setAccessibilityLabel("Cadence")
-        refreshIcon()
+    var isVisible: Bool { statusItem != nil }
 
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(stateChanged), name: .voicePhaseChanged, object: nil)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(stateChanged), name: .inputModeChanged, object: nil)
-        engine.onStateChange = { [weak self] _ in
-            NotificationCenter.default.post(name: .rimeStateChanged, object: nil)
-            self?.stateChanged()
+    func install() {
+        if !installed {
+            installed = true
+            menu.delegate = self
+            menu.autoenablesItems = false
+
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(stateChanged), name: .voicePhaseChanged, object: nil)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(stateChanged), name: .inputModeChanged, object: nil)
+            engine.onStateChange = { [weak self] _ in
+                NotificationCenter.default.post(name: .rimeStateChanged, object: nil)
+                self?.stateChanged()
+            }
+        }
+        setVisible(VoiceSettings.showMenuBarIcon)
+    }
+
+    func setVisible(_ visible: Bool) {
+        if visible {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                item.menu = menu
+                item.button?.setAccessibilityLabel("Cadence")
+                statusItem = item
+            }
+            refreshIcon()
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
         }
     }
 
@@ -37,6 +62,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func refreshIcon() {
+        guard let button = statusItem?.button else { return }
         let (symbol, tint): (String, NSColor?) =
             switch VoiceStatus.phase {
             case .listening: ("mic.fill", .systemRed)
@@ -46,8 +72,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Cadence")
         image?.isTemplate = true
-        statusItem.button?.image = image
-        statusItem.button?.contentTintColor = tint
+        button.image = image
+        button.contentTintColor = tint
     }
 
     // MARK: - Menu

@@ -25,6 +25,7 @@ enum UISelfTest {
         VoiceSettings.autoSpaceCNENKey,
         VoiceSettings.fuzzyPinyinKey,
         VoiceSettings.pinyinPredictionKey,
+        VoiceSettings.showMenuBarIconKey,
         KeyboardLayout.englishKey,
     ]
 
@@ -67,7 +68,28 @@ enum UISelfTest {
             VoiceSettings.SpeechEngine.allCases.map(\.rawValue).joined(separator: ", "))
         check("SpeechEngine defaults to Apple Dictation", VoiceSettings.speechEngine == .dictation)
 
-        // MARK: Minimal StatusMenu
+        // MARK: Native Input Source Menu (Zero extra tray icon by default)
+        check("extra menu bar tray icon defaults to off", !VoiceSettings.showMenuBarIcon)
+        let inputMenuReady = CadenceInputController.buildInputSourceMenu(
+            mode: .english, rimeState: .ready, microphoneStatus: .allowed, target: nil)
+        let inputTitles = inputMenuReady.items.map(\.title)
+        print("      input source menu (ready): \(inputTitles.joined(separator: " | "))")
+        check("input source menu is flat (no submenus)", inputMenuReady.items.allSatisfy { $0.submenu == nil })
+        check("input source menu has Switch to 中文 (Pinyin)", inputTitles.contains("Switch to 中文 (Pinyin)"))
+        check("input source menu has Cadence Settings…", inputTitles.contains("Cadence Settings…"))
+        check("input source menu has Redeploy Rime", inputTitles.contains("Redeploy Rime"))
+        check("input source menu has About Cadence", inputTitles.contains("About Cadence"))
+        check("input source menu hides mic prompt when allowed", !inputTitles.contains { $0.contains("Microphone") })
+
+        let inputMenuDenied = CadenceInputController.buildInputSourceMenu(
+            mode: .chinese, rimeState: .deploying, microphoneStatus: .denied, target: nil)
+        let deniedTitles = inputMenuDenied.items.map(\.title)
+        check("input source menu flips to Switch to English", deniedTitles.contains("Switch to English"))
+        check("input source menu surfaces denied mic item", deniedTitles.contains("Microphone Access Denied…"))
+        check("input source menu disables Redeploy while deploying",
+            inputMenuDenied.items.first { $0.title == "Deploying Rime…" }?.isEnabled == false)
+
+        // MARK: Optional StatusMenu (hidden by default, toggleable on demand)
         let status = StatusMenu()
         status.autoRefreshSpeechData = false
         status.microphoneStatusProvider = { .allowed }
@@ -75,12 +97,14 @@ enum UISelfTest {
         status.speechDataFailed = false
         status.install()
 
-        check("status item has an icon", status.statusItem.button?.image != nil)
+        check("optional tray icon is hidden by default", !status.isVisible && status.statusItem == nil)
+        status.setVisible(true)
+        check("enabling tray icon creates status item with icon", status.isVisible && status.statusItem?.button?.image != nil)
 
         status.menuNeedsUpdate(status.menu)
         let nonSeparatorItems = status.menu.items.filter { !$0.isSeparatorItem }
         let titles = nonSeparatorItems.map(\.title)
-        print("      menu (ready): \(titles.joined(separator: " | "))")
+        print("      optional tray menu (ready): \(titles.joined(separator: " | "))")
 
         check("ready menu is minimal (<= 8 items)", nonSeparatorItems.count <= 8, "\(nonSeparatorItems.count) items")
         check("menu has no nested submenus", status.menu.items.allSatisfy { $0.submenu == nil })
@@ -107,7 +131,7 @@ enum UISelfTest {
         InputStatus.mode = .english
 
         VoiceStatus.phase = .listening
-        check("listening tints icon red", status.statusItem.button?.contentTintColor == .systemRed)
+        check("listening tints icon red", status.statusItem?.button?.contentTintColor == .systemRed)
         status.menuNeedsUpdate(status.menu)
         check("menu says Listening…", status.menu.items.first?.title == "Listening…")
 
@@ -120,7 +144,7 @@ enum UISelfTest {
         check("menu says Refining with Claude…", status.menu.items.first?.title == "Refining with Claude…")
 
         VoiceStatus.phase = .idle
-        check("idle clears tint", status.statusItem.button?.contentTintColor == nil)
+        check("idle clears tint", status.statusItem?.button?.contentTintColor == nil)
 
         // Conditional attention items when action is needed
         status.microphoneStatusProvider = { .denied }
@@ -146,12 +170,15 @@ enum UISelfTest {
         check("notDetermined mic prompts Allow Microphone Access…", retryTitles.contains("Allow Microphone Access…"))
         check("failed speech data shows retry item", retryTitles.contains("Speech Data Download Failed"))
 
+        status.setVisible(false)
+        check("disabling tray icon removes status item cleanly", !status.isVisible && status.statusItem == nil)
+
         // MARK: Live MLX Bridge Sanity
         let liveBridge = LiveMLXSettingsBridge()
         check(
             "live bridge exposes exact LocalMLXModel catalog",
             liveBridge.models.map(\.id) == LocalMLXModel.allCases.map(\.id))
-        check("live bridge defaults to qwen3-0.6b", liveBridge.selectedModelID == LocalMLXModel.defaultModel.id)
+        check("live bridge defaults to minicpm5-1b", liveBridge.selectedModelID == LocalMLXModel.defaultModel.id)
 
         // MARK: Native Settings Window & Store
         let bridge = PreviewMLXSettingsBridge()
@@ -209,8 +236,8 @@ enum UISelfTest {
             controller.selectedTab == .refinement && controller.window.title == "Refinement")
         check("refinementEngine defaults to Local MLX", store.refinementEngine == .localMLX)
         check(
-            "curated MLX list includes <2B models plus Nanbeige 4.3 3B",
-            store.mlxModels.map(\.id) == ["qwen3-0.6b", "qwen2.5-1.5b", "qwen3-1.7b", "nanbeige4.3-3b"],
+            "curated MLX list contains only MiniCPM5 1B and Nanbeige 4.3 3B",
+            store.mlxModels.map(\.id) == ["minicpm5-1b", "nanbeige4.3-3b"],
             store.mlxModels.map(\.id).joined(separator: ", "))
 
         store.downloadMLXModel("nanbeige4.3-3b")
@@ -341,10 +368,8 @@ enum UISelfTest {
         let dark = NSAppearance(named: .darkAqua)!
 
         let bridge = PreviewMLXSettingsBridge()
-        bridge.selectedModelID = "qwen3-0.6b"
-        bridge.setPreviewStatus(.loaded, for: "qwen3-0.6b")
-        bridge.setPreviewStatus(.downloaded, for: "qwen2.5-1.5b")
-        bridge.setPreviewStatus(.notDownloaded, for: "qwen3-1.7b")
+        bridge.selectedModelID = "minicpm5-1b"
+        bridge.setPreviewStatus(.loaded, for: "minicpm5-1b")
         bridge.setPreviewStatus(.notDownloaded, for: "nanbeige4.3-3b")
 
         let store = SettingsStore(mlxBridge: bridge)

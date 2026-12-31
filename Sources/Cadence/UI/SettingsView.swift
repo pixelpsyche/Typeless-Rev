@@ -70,7 +70,7 @@ private struct TypingSettingsView: View {
                 Text("Next-word predictions toggle immediately. Fuzzy Pinyin redeploys Rime automatically.")
             }
 
-            Section("Rime Engine") {
+            Section {
                 LabeledContent {
                     HStack(spacing: 8) {
                         Button("Open Rime Folder") {
@@ -87,6 +87,12 @@ private struct TypingSettingsView: View {
                         rimeStatusLabel
                     }
                 }
+
+                Toggle("Show Extra Menu Bar Icon", isOn: $store.showMenuBarIcon)
+            } header: {
+                Text("System & Rime")
+            } footer: {
+                Text("Cadence controls live inside macOS's Input Source menu. Enable this only if you also want a separate tray icon.")
             }
         }
         .formStyle(.grouped)
@@ -343,7 +349,7 @@ private struct RefinementSettingsView: View {
                     } else if store.memoryPressurePaused {
                         Text("Temporarily offloaded while macOS is under memory pressure.")
                     } else {
-                        Text("Lightweight <2B MLX models plus allowlisted Nanbeige 4.3 3B. Runs privately on Apple Silicon.")
+                        Text("On-device MLX 4-bit models: MiniCPM5 1B and Nanbeige 4.3 3B. Runs privately on Apple Silicon.")
                     }
                 }
 

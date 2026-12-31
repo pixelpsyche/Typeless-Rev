@@ -46,17 +46,15 @@ public enum LocalMLXPolicyError: Error, Equatable, Sendable {
 
 /// Curated on-device MLX 4-bit models for in-process speech refinement.
 ///
-/// Policy: only strictly `< 2.0B` 4-bit MLX models plus explicitly allowlisted lightweight
-/// exceptions (`mlx-community/Nanbeige4.3-3B-OptiQ-4bit`) are permitted. Larger checkpoints
-/// (such as 4B or 9B models) are rejected to protect IME memory headroom.
+/// Policy: strictly `< 2.0B` 4-bit MLX (`openbmb/MiniCPM5-1B-MLX`) plus the explicitly
+/// allowlisted looped 3B exception (`mlx-community/Nanbeige4.3-3B-OptiQ-4bit`).
+/// Arbitrary `>= 2.0B` checkpoints (4B, 9B, etc.) are rejected to protect IME memory headroom.
 public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
-    case qwen3_0_6b = "qwen3-0.6b"
-    case qwen25_1_5b = "qwen2.5-1.5b"
-    case qwen3_1_7b = "qwen3-1.7b"
+    case minicpm5_1b = "minicpm5-1b"
     case nanbeige43_3b = "nanbeige4.3-3b"
 
-    /// Default lightweight model (~335 MB on disk).
-    public static let defaultModel: LocalMLXModel = .qwen3_0_6b
+    /// Default lightweight model (~610 MB on disk).
+    public static let defaultModel: LocalMLXModel = .minicpm5_1b
 
     /// Strict upper parameter limit (exclusive) for general local MLX models, in billions.
     public static let maxAllowedParametersBillions: Double = 2.0
@@ -110,36 +108,28 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .qwen3_0_6b: return "Qwen3 0.6B (4-bit)"
-        case .qwen25_1_5b: return "Qwen2.5 1.5B Instruct (4-bit)"
-        case .qwen3_1_7b: return "Qwen3 1.7B (4-bit)"
+        case .minicpm5_1b: return "MiniCPM5 1B (4-bit)"
         case .nanbeige43_3b: return "Nanbeige4.3 3B OptiQ (4-bit)"
         }
     }
 
     public var title: String {
         switch self {
-        case .qwen3_0_6b: return "Qwen3 0.6B · 340 MB (Default)"
-        case .qwen25_1_5b: return "Qwen2.5 1.5B · 870 MB"
-        case .qwen3_1_7b: return "Qwen3 1.7B · 970 MB"
+        case .minicpm5_1b: return "MiniCPM5 1B · 610 MB (Default)"
         case .nanbeige43_3b: return "Nanbeige4.3 3B · 3.3 GB (Looped)"
         }
     }
 
     public var shortName: String {
         switch self {
-        case .qwen3_0_6b: return "Qwen3 0.6B"
-        case .qwen25_1_5b: return "Qwen2.5 1.5B"
-        case .qwen3_1_7b: return "Qwen3 1.7B"
+        case .minicpm5_1b: return "MiniCPM5 1B"
         case .nanbeige43_3b: return "Nanbeige 3B"
         }
     }
 
     public var parameterBillions: Double {
         switch self {
-        case .qwen3_0_6b: return 0.6
-        case .qwen25_1_5b: return 1.5
-        case .qwen3_1_7b: return 1.7
+        case .minicpm5_1b: return 1.0
         case .nanbeige43_3b: return 3.0
         }
     }
@@ -153,19 +143,12 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// True when the chat template accepts `enable_thinking: false` to skip reasoning tokens.
-    public var supportsThinkingToggle: Bool {
-        switch self {
-        case .qwen3_0_6b, .qwen3_1_7b, .nanbeige43_3b: return true
-        case .qwen25_1_5b: return false
-        }
-    }
+    public var supportsThinkingToggle: Bool { true }
 
     /// Pinned Hugging Face MLX repository (`owner/name`).
     public var repository: String {
         switch self {
-        case .qwen3_0_6b: return "mlx-community/Qwen3-0.6B-4bit"
-        case .qwen25_1_5b: return "mlx-community/Qwen2.5-1.5B-Instruct-4bit"
-        case .qwen3_1_7b: return "mlx-community/Qwen3-1.7B-4bit"
+        case .minicpm5_1b: return "openbmb/MiniCPM5-1B-MLX"
         case .nanbeige43_3b: return "mlx-community/Nanbeige4.3-3B-OptiQ-4bit"
         }
     }
@@ -173,20 +156,18 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Pinned commit SHA so downloaded weights and checksums never drift.
     public var revision: String {
         switch self {
-        case .qwen3_0_6b: return "73e3e38d981303bc594367cd910ea6eb48349da8"
-        case .qwen25_1_5b: return "8b403126fc14f14cfc99bb4cfa72ecbc129ea677"
-        case .qwen3_1_7b: return "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+        case .minicpm5_1b: return "c973e24a2c77861038301f4e27d1b34a5931fc91"
         case .nanbeige43_3b: return "c87780909fd6a2b9074c35a7bbc2ff6dd74c8d13"
         }
     }
 
-    /// Canonical upstream model card URL for display in Settings / menus.
+    /// Canonical upstream model card URL for display in Settings.
     public var sourceURL: URL {
         switch self {
+        case .minicpm5_1b:
+            return URL(string: "https://huggingface.co/openbmb/MiniCPM5-1B")!
         case .nanbeige43_3b:
             return URL(string: "https://huggingface.co/Nanbeige/Nanbeige4.3-3B")!
-        case .qwen3_0_6b, .qwen25_1_5b, .qwen3_1_7b:
-            return repositoryURL
         }
     }
 
@@ -213,40 +194,17 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Metadata, config, and tokenizer files fetched before the weights.
     public var configFiles: [LocalMLXModelFile] {
         switch self {
-        case .qwen3_0_6b:
+        case .minicpm5_1b:
             return [
-                LocalMLXModelFile(name: "config.json"),
-                LocalMLXModelFile(name: "tokenizer_config.json"),
-                LocalMLXModelFile(name: "special_tokens_map.json"),
-                LocalMLXModelFile(name: "added_tokens.json"),
-                LocalMLXModelFile(name: "model.safetensors.index.json"),
+                LocalMLXModelFile(name: "config.json", expectedBytes: 926),
+                LocalMLXModelFile(name: "generation_config.json", expectedBytes: 201),
+                LocalMLXModelFile(name: "tokenizer_config.json", expectedBytes: 417),
+                LocalMLXModelFile(name: "chat_template.jinja", expectedBytes: 9_062),
+                LocalMLXModelFile(name: "model.safetensors.index.json", expectedBytes: 39_380),
                 LocalMLXModelFile(
                     name: "tokenizer.json",
-                    sha256: "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
-                    expectedBytes: 11_422_654),
-            ]
-        case .qwen25_1_5b:
-            return [
-                LocalMLXModelFile(name: "config.json"),
-                LocalMLXModelFile(name: "tokenizer_config.json"),
-                LocalMLXModelFile(name: "special_tokens_map.json"),
-                LocalMLXModelFile(name: "added_tokens.json"),
-                LocalMLXModelFile(name: "model.safetensors.index.json"),
-                LocalMLXModelFile(
-                    name: "tokenizer.json",
-                    expectedBytes: 7_031_673),
-            ]
-        case .qwen3_1_7b:
-            return [
-                LocalMLXModelFile(name: "config.json"),
-                LocalMLXModelFile(name: "tokenizer_config.json"),
-                LocalMLXModelFile(name: "special_tokens_map.json"),
-                LocalMLXModelFile(name: "added_tokens.json"),
-                LocalMLXModelFile(name: "model.safetensors.index.json"),
-                LocalMLXModelFile(
-                    name: "tokenizer.json",
-                    sha256: "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
-                    expectedBytes: 11_422_654),
+                    sha256: "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81",
+                    expectedBytes: 9_894_271),
             ]
         case .nanbeige43_3b:
             return [
@@ -266,21 +224,11 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Primary quantized weights file with pinned SHA-256 verification.
     public var weightsFile: LocalMLXModelFile {
         switch self {
-        case .qwen3_0_6b:
+        case .minicpm5_1b:
             return LocalMLXModelFile(
                 name: "model.safetensors",
-                sha256: "392e8d466d56100ada00eb82031fb854297fc9e389b7d303eba3af114e87bce2",
-                expectedBytes: 335_450_584)
-        case .qwen25_1_5b:
-            return LocalMLXModelFile(
-                name: "model.safetensors",
-                sha256: "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717",
-                expectedBytes: 868_628_559)
-        case .qwen3_1_7b:
-            return LocalMLXModelFile(
-                name: "model.safetensors",
-                sha256: "0e86d9677e519323849eac1bc272caae88567a481ff188c431f70be543d9995f",
-                expectedBytes: 968_080_210)
+                sha256: "a23e0c5c79944a0b2cc92cb9ab79376b4dce41e2312383727e21ee43fe19cb4f",
+                expectedBytes: 608_026_621)
         case .nanbeige43_3b:
             return LocalMLXModelFile(
                 name: "model.safetensors",
@@ -297,9 +245,7 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Free disk headroom required before downloading.
     public var requiredFreeBytes: Int64 {
         switch self {
-        case .qwen3_0_6b: return 700_000_000
-        case .qwen25_1_5b: return 1_500_000_000
-        case .qwen3_1_7b: return 1_700_000_000
+        case .minicpm5_1b: return 1_200_000_000
         case .nanbeige43_3b: return 4_500_000_000
         }
     }
@@ -307,18 +253,14 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Approximate unified memory footprint once loaded, used for `MemoryGovernor.canLoad`.
     public var estimatedMemoryBytes: Int64 {
         switch self {
-        case .qwen3_0_6b: return 650_000_000
-        case .qwen25_1_5b: return 1_300_000_000
-        case .qwen3_1_7b: return 1_500_000_000
+        case .minicpm5_1b: return 950_000_000
         case .nanbeige43_3b: return 3_800_000_000
         }
     }
 
     public var downloadSizeLabel: String {
         switch self {
-        case .qwen3_0_6b: return "340 MB"
-        case .qwen25_1_5b: return "870 MB"
-        case .qwen3_1_7b: return "970 MB"
+        case .minicpm5_1b: return "610 MB"
         case .nanbeige43_3b: return "3.3 GB"
         }
     }
@@ -330,9 +272,7 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Scales local inference timeout for larger models.
     public var timeoutScale: Double {
         switch self {
-        case .qwen3_0_6b: return 1.0
-        case .qwen25_1_5b: return 1.25
-        case .qwen3_1_7b: return 1.35
+        case .minicpm5_1b: return 1.15
         case .nanbeige43_3b: return 1.8
         }
     }
