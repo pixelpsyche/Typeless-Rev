@@ -25,6 +25,8 @@ enum UISelfTest {
             VoiceSettings.modeMemoryPolicyKey,
             VoiceSettings.chinesePunctuationKey,
             VoiceSettings.autoSpaceCNENKey,
+            VoiceSettings.fuzzyPinyinKey,
+            VoiceSettings.pinyinPredictionKey,
             KeyboardLayout.englishKey,
         ]
         let saved = keys.map { defaults.object(forKey: $0) }
@@ -52,6 +54,8 @@ enum UISelfTest {
             "Input Mode Memory",
             "Chinese Mode Punctuation",
             "Auto-Space Between CN & EN",
+            "Next-Word Predictions",
+            "Fuzzy Pinyin (zh/z, en/eng)",
             "English Keyboard Layout",
             "Open Rime Folder",
             "Redeploy Rime",
@@ -109,6 +113,14 @@ enum UISelfTest {
         check("auto-space starts off", !VoiceSettings.autoSpaceCNEN)
         click(item("Auto-Space Between CN & EN"))
         check("clicking auto-space turns it on", VoiceSettings.autoSpaceCNEN)
+
+        check("next-word predictions start on", VoiceSettings.pinyinPrediction)
+        click(item("Next-Word Predictions"))
+        check("clicking next-word predictions turns them off", !VoiceSettings.pinyinPrediction)
+
+        check("fuzzy pinyin starts off", !VoiceSettings.fuzzyPinyin)
+        click(item("Fuzzy Pinyin (zh/z, en/eng)"))
+        check("clicking fuzzy pinyin turns it on", VoiceSettings.fuzzyPinyin)
 
         // English layout fallback.
         check("English defaults to ABC", KeyboardLayout.english == KeyboardLayout.pinyinBase, KeyboardLayout.english)

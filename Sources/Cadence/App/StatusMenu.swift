@@ -126,6 +126,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             selected: VoiceSettings.chinesePunctuation.rawValue)
         let autoSpace = add("Auto-Space Between CN & EN", #selector(toggleAutoSpaceCNEN), symbol: "space")
         autoSpace.state = VoiceSettings.autoSpaceCNEN ? .on : .off
+        let prediction = add("Next-Word Predictions", #selector(togglePinyinPrediction), symbol: "text.bubble")
+        prediction.state = VoiceSettings.pinyinPrediction ? .on : .off
+        let fuzzy = add("Fuzzy Pinyin (zh/z, en/eng)", #selector(toggleFuzzyPinyin), symbol: "character.textbox")
+        fuzzy.state = VoiceSettings.fuzzyPinyin ? .on : .off
         addChoices(
             "English Keyboard Layout", symbol: "character.cursor.ibeam", #selector(selectLayout(_:)),
             KeyboardLayout.choices.map { ($0.id, $0.name) }, selected: KeyboardLayout.english)
@@ -427,6 +431,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func toggleAutoSpaceCNEN() {
         VoiceSettings.setAutoSpaceCNEN(!VoiceSettings.autoSpaceCNEN)
+    }
+
+    @objc private func togglePinyinPrediction() {
+        let next = !VoiceSettings.pinyinPrediction
+        VoiceSettings.setPinyinPrediction(next)
+        engine.setPredictionEnabled(next)
+    }
+
+    @objc private func toggleFuzzyPinyin() {
+        let next = !VoiceSettings.fuzzyPinyin
+        VoiceSettings.setFuzzyPinyin(next)
+        engine.syncFuzzyPinyin(next, redeployIfChanged: true)
     }
 
     @objc private func selectLayout(_ sender: NSMenuItem) {

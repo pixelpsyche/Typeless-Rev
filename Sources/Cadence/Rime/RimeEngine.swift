@@ -52,10 +52,12 @@ final class RimeEngine {
     var onStateChange: ((State) -> Void)?
 
     private let rime: RimeApi
-    /// strdup'd traits strings; librime may hold on to them for the process lifetime.
+    private static let defaultSelectLabels = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+    /// strdup'd traits strings; freed after `rime.finalize!()` so redeploys never leak.
     private var retainedStrings: [UnsafeMutablePointer<CChar>] = []
     private var sawDeployFailure = false
     private var configuration: Configuration?
+    private var predictionEnabled = PinyinPreferences.default.pinyinPrediction
     /// Sessions this engine created since it was last initialized. librime reuses session ids
     /// after a restart, so a stale id must not pass for a live one.
     private var liveSessions: Set<UInt> = []
@@ -64,17 +66,27 @@ final class RimeEngine {
         rime = rime_get_api().pointee
     }
 
+    deinit {
+        releaseRetainedStrings()
+    }
+
     // MARK: - Lifecycle
 
-    func start(_ config: Configuration, fullCheck: Bool = false) {
+    func start(_ config: Configuration, fullCheck: Bool = false, preferences: PinyinPreferences? = nil) {
         guard state == .idle else { return }
         configuration = config
+        let prefs = preferences ?? PinyinPreferences(
+            fuzzyPinyin: VoiceSettings.fuzzyPinyin,
+            pinyinPrediction: VoiceSettings.pinyinPrediction)
+        predictionEnabled = prefs.pinyinPrediction
 
         let fm = FileManager.default
         try? fm.createDirectory(at: config.userDataDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: config.logDir, withIntermediateDirectories: true)
         seedUserData(from: config.seedDir, to: config.userDataDir)
+        let patchChanged = applyFuzzyPinyinPatch(prefs.fuzzyPinyin, in: config.userDataDir)
 
+        releaseRetainedStrings()
         var traits = RimeTraits()
         traits.data_size = Int32(MemoryLayout<RimeTraits>.size - MemoryLayout<Int32>.size)
         traits.shared_data_dir = retain(config.sharedDataDir.path)
@@ -96,7 +108,7 @@ final class RimeEngine {
         // Compiles anything missing or stale. Usually a no-op thanks to the
         // dictionaries prebuilt into the bundle.
         state = .deploying
-        _ = rime.start_maintenance!(fullCheck ? 1 : 0)
+        _ = rime.start_maintenance!((fullCheck || patchChanged) ? 1 : 0)
         sawDeployFailure = false
         DispatchQueue.global(qos: .userInitiated).async { [rime] in
             rime.join_maintenance_thread!()
@@ -106,17 +118,43 @@ final class RimeEngine {
 
     func finalize() {
         guard state != .idle else { return }
+        rime.cleanup_all_sessions!()
         rime.finalize!()
-        liveSessions.removeAll()
+        liveSessions.removeAll(keepingCapacity: false)
+        releaseRetainedStrings()
         state = .idle
     }
 
     /// Recompiles the dictionaries and reloads the user's config, like Squirrel's "Deploy".
     /// Open compositions are dropped; each text field gets a fresh session on its next key.
-    func redeploy() {
+    func redeploy(preferences: PinyinPreferences? = nil) {
         guard let config = configuration, state == .ready || state == .failed else { return }
         finalize()
-        start(config, fullCheck: true)
+        start(config, fullCheck: true, preferences: preferences)
+    }
+
+    /// Toggles `librime-predict` live across all active sessions with zero redeploy.
+    func setPredictionEnabled(_ enabled: Bool) {
+        predictionEnabled = enabled
+        guard state == .ready else { return }
+        for session in liveSessions where rime.find_session!(session) != 0 {
+            rime.set_option!(session, "prediction", enabled ? 1 : 0)
+            if !enabled {
+                dismissSuggestions(session)
+            }
+        }
+    }
+
+    /// Updates the managed `cadence_pinyin.custom.yaml` for opt-in Fuzzy Pinyin and redeploys
+    /// when the disk state changed.
+    @discardableResult
+    func syncFuzzyPinyin(_ enabled: Bool, redeployIfChanged: Bool = true) -> Bool {
+        guard let config = configuration else { return false }
+        let changed = applyFuzzyPinyinPatch(enabled, in: config.userDataDir)
+        if changed, redeployIfChanged, state == .ready || state == .failed {
+            redeploy(preferences: PinyinPreferences(fuzzyPinyin: enabled, pinyinPrediction: predictionEnabled))
+        }
+        return changed
     }
 
     private func finishDeployment() {
@@ -137,7 +175,10 @@ final class RimeEngine {
 
     func createSession() -> UInt {
         let session = rime.create_session!()
-        if session != 0 { liveSessions.insert(session) }
+        if session != 0 {
+            liveSessions.insert(session)
+            rime.set_option!(session, "prediction", predictionEnabled ? 1 : 0)
+        }
         return session
     }
 
@@ -155,19 +196,21 @@ final class RimeEngine {
     /// Returns true when librime consumed the key. A key that has no business with next-word
     /// suggestions dismisses them first (`SuggestionKeys`), then goes to Rime as usual.
     func process(_ session: UInt, key: RimeKeyEvent) -> Bool {
-        if let suggestions = composition(session), suggestions.isSuggestion,
-            !SuggestionKeys.reachSuggestions(key, count: suggestions.candidates.count)
+        if let count = activeSuggestionCount(session),
+            !SuggestionKeys.reachSuggestions(key, count: count)
         {
-            dismissSuggestions(session)
+            _ = rime.process_key!(session, 0xff1b, 0)
         }
         return rime.process_key!(session, key.keycode, key.mask) != 0
     }
 
     /// Takes next-word suggestions off the screen, if there are any. Escape is how the predictor
     /// is told: it clears them and does not suggest again until something new is committed.
-    func dismissSuggestions(_ session: UInt) {
-        guard composition(session)?.isSuggestion == true else { return }
+    @discardableResult
+    func dismissSuggestions(_ session: UInt) -> Bool {
+        guard activeSuggestionCount(session) != nil else { return false }
         _ = rime.process_key!(session, 0xff1b, 0)
+        return true
     }
 
     /// Ends the composition and returns the letters the user typed ("nihao"), for
@@ -207,15 +250,33 @@ final class RimeEngine {
         guard typed != nil || ctx.menu.num_candidates > 0 else { return nil }
 
         let preedit = typed ?? ""
-        let selStart = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_start), in: preedit)
-        let selEnd = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_end), in: preedit)
-        let caret = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.cursor_pos), in: preedit)
+        let selStart: Int
+        let selEnd: Int
+        let caret: Int
+        if preedit.isEmpty {
+            selStart = 0
+            selEnd = 0
+            caret = 0
+        } else {
+            selStart = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_start), in: preedit)
+            selEnd = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.sel_end), in: preedit)
+            caret = TextOffsets.utf16Offset(forUTF8Offset: Int(ctx.composition.cursor_pos), in: preedit)
+        }
 
         let menu = ctx.menu
-        let selectKeys = menu.select_keys.map { String(cString: $0) } ?? "1234567890"
-        let keyLabels = selectKeys.map { String($0) }
+        let count = Int(max(0, menu.num_candidates))
+        let keyLabels: [String]
+        if ctx.select_labels != nil {
+            keyLabels = Self.defaultSelectLabels
+        } else if let rawKeys = menu.select_keys {
+            let selectKeys = String(cString: rawKeys)
+            keyLabels = selectKeys == "1234567890" ? Self.defaultSelectLabels : selectKeys.map { String($0) }
+        } else {
+            keyLabels = Self.defaultSelectLabels
+        }
         var items: [RimeCandidateItem] = []
-        for i in 0..<Int(max(0, menu.num_candidates)) {
+        items.reserveCapacity(count)
+        for i in 0..<count {
             let candidate = menu.candidates![i]
             let label: String
             if let labels = ctx.select_labels, i < Int(menu.page_size), let raw = labels[i] {
@@ -244,10 +305,65 @@ final class RimeEngine {
 
     // MARK: - Helpers
 
+    /// Zero-allocation check for active next-word suggestions (empty preedit + non-empty menu).
+    private func activeSuggestionCount(_ session: UInt) -> Int? {
+        var ctx = RimeContext()
+        ctx.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
+        guard rime.get_context!(session, &ctx) != 0 else { return nil }
+        defer { _ = rime.free_context!(&ctx) }
+        guard ctx.composition.length == 0, ctx.menu.num_candidates > 0 else { return nil }
+        return Int(ctx.menu.num_candidates)
+    }
+
     private func retain(_ string: String) -> UnsafePointer<CChar> {
         let pointer = strdup(string)!
         retainedStrings.append(pointer)
         return UnsafePointer(pointer)
+    }
+
+    private func releaseRetainedStrings() {
+        for pointer in retainedStrings {
+            free(pointer)
+        }
+        retainedStrings.removeAll(keepingCapacity: false)
+    }
+
+    /// Writes or removes the managed `cadence_pinyin.custom.yaml` and clears stale user build
+    /// artifacts when changed. Returns true if the on-disk patch state changed.
+    @discardableResult
+    private func applyFuzzyPinyinPatch(_ enabled: Bool, in userDir: URL) -> Bool {
+        let fm = FileManager.default
+        let target = userDir.appendingPathComponent(PinyinPreferences.customPatchFileName)
+        let existing = try? String(contentsOf: target, encoding: .utf8)
+        switch PinyinPreferences.syncAction(existing: existing, fuzzyPinyin: enabled) {
+        case .write(let yaml):
+            do {
+                try yaml.write(to: target, atomically: true, encoding: .utf8)
+                clearStaleUserBuildArtifacts(in: userDir)
+                return true
+            } catch {
+                Log.rime.error("could not write fuzzy pinyin patch: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        case .remove:
+            do {
+                try fm.removeItem(at: target)
+                clearStaleUserBuildArtifacts(in: userDir)
+                return true
+            } catch {
+                Log.rime.error("could not remove fuzzy pinyin patch: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        case .keepUserFile, .unchanged:
+            return false
+        }
+    }
+
+    private func clearStaleUserBuildArtifacts(in userDir: URL) {
+        let buildDir = userDir.appendingPathComponent("build")
+        for name in PinyinPreferences.staleBuildArtifacts {
+            try? FileManager.default.removeItem(at: buildDir.appendingPathComponent(name))
+        }
     }
 
     /// Copies the bundled seed files into the user data directory. A file the user already has
