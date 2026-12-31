@@ -1,27 +1,29 @@
 import Foundation
 
-enum SpeechLanguage: Equatable {
+public enum SpeechLanguage: Equatable, Sendable {
     case english
     case chinese
 }
 
 /// What one recognizer has heard so far.
-struct RecognitionTrack {
+public struct RecognitionTrack {
     private var transcript = TranscriptAccumulator()
     private var confidenceSum = 0.0
     private var confidenceWeight = 0
 
-    var text: String { transcript.text }
+    public init() {}
+
+    public var text: String { transcript.text }
 
     /// Mean confidence (0...1) over the finalized text, weighted by length. Volatile results
     /// carry no confidence, so this is nil until the first final result.
-    var confidence: Double? {
+    public var confidence: Double? {
         confidenceWeight > 0 ? confidenceSum / Double(confidenceWeight) : nil
     }
 
     /// `confidence` is the sum of confidence times characters over the result's runs, and the
     /// number of characters it covers.
-    mutating func apply(_ text: String, isFinal: Bool, confidence: (sum: Double, weight: Int)? = nil) {
+    public mutating func apply(_ text: String, isFinal: Bool, confidence: (sum: Double, weight: Int)? = nil) {
         transcript.apply(text, isFinal: isFinal)
         if isFinal, let confidence {
             confidenceSum += confidence.sum
@@ -33,20 +35,18 @@ struct RecognitionTrack {
 /// Picks the language of an utterance from an English and a Mandarin recognizer that heard
 /// the same audio.
 ///
-/// Measured with synthesized speech (`--selftest-speech`): the Mandarin recognizer is not a
-/// usable judge on its own, because it writes English speech down just as confidently as the
-/// English one (0.87 against 0.81). What separates the languages is the script it produces
-/// (Han characters only when Chinese was spoken) and how the English recognizer fares: it
-/// scores 0.2 on Mandarin speech and 0.8 or more on English.
-enum LanguagePicker {
+/// The Mandarin recognizer writes Han characters when Chinese is spoken, whereas on English
+/// speech it either emits Latin words (often misspelled) or misses completely. Meanwhile the
+/// English recognizer scores low on Mandarin speech and high on English speech.
+public enum LanguagePicker {
     /// Below this the English recognizer is not really hearing English.
-    static let englishConfidenceFloor = 0.6
+    public static let englishConfidenceFloor = 0.6
     /// A Han share below this, with a confident English transcript, reads as English
     /// with a Chinese name or word in it.
-    static let mostlyEnglishHanShare = 0.25
+    public static let mostlyEnglishHanShare = 0.25
 
     /// Share of Han ideographs among the letters of `text`, 0 when there are none.
-    static func hanShare(_ text: String) -> Double {
+    public static func hanShare(_ text: String) -> Double {
         var han = 0
         var letters = 0
         for scalar in text.unicodeScalars {
@@ -62,14 +62,14 @@ enum LanguagePicker {
 
     /// The transcript to preview while the user is still speaking. Volatile results have no
     /// confidence, so this goes by script alone.
-    static func liveLeader(english: RecognitionTrack, chinese: RecognitionTrack) -> SpeechLanguage {
+    public static func liveLeader(english: RecognitionTrack, chinese: RecognitionTrack) -> SpeechLanguage {
         if hanShare(chinese.text) > 0 { return .chinese }
         return english.text.isEmpty ? .chinese : .english
     }
 
     /// The transcript to commit. `hint` is the language of the input mode, used only when the
     /// two recognizers are equally sure of themselves.
-    static func winner(
+    public static func winner(
         english: RecognitionTrack, chinese: RecognitionTrack, hint: SpeechLanguage?
     ) -> SpeechLanguage {
         let han = hanShare(chinese.text)

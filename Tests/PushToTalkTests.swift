@@ -1,20 +1,25 @@
 import AppKit
-import XCTest
+import Testing
+import CadenceCore
 
-final class PushToTalkTests: XCTestCase {
-    func testPressAndRelease() {
+@Suite struct PushToTalkTests {
+    @Test func testPressAndRelease() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: .option), .press)
-        XCTAssertTrue(detector.isDown)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: []), .release)
-        XCTAssertFalse(detector.isDown)
+        let press = detector.flagsChanged(keyCode: 61, flags: .option)
+        #expect(press == .press)
+        #expect(detector.isDown)
+        let release = detector.flagsChanged(keyCode: 61, flags: [])
+        #expect(release == .release)
+        #expect(!detector.isDown)
     }
 
-    func testOtherModifiersAreIgnored() {
+    @Test func testOtherModifiersAreIgnored() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertNil(detector.flagsChanged(keyCode: 58, flags: .option))  // left Option
-        XCTAssertNil(detector.flagsChanged(keyCode: 56, flags: .shift))
-        XCTAssertFalse(detector.isDown)
+        let leftOpt = detector.flagsChanged(keyCode: 58, flags: .option)
+        let leftShift = detector.flagsChanged(keyCode: 56, flags: .shift)
+        #expect(leftOpt == nil)
+        #expect(leftShift == nil)
+        #expect(!detector.isDown)
     }
 
     /// Option plus device bits: 0x40 is the right key, 0x20 the left one.
@@ -22,57 +27,133 @@ final class PushToTalkTests: XCTestCase {
         NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | deviceBits)
     }
 
-    func testReleaseWithLeftTwinStillHeld() {
+    @Test func testReleaseWithLeftTwinStillHeld() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: option(0x40)), .press)
+        let p1 = detector.flagsChanged(keyCode: 61, flags: option(0x40))
+        #expect(p1 == .press)
         // Left Option goes down while the right one is held: not ours.
-        XCTAssertNil(detector.flagsChanged(keyCode: 58, flags: option(0x60)))
+        let p2 = detector.flagsChanged(keyCode: 58, flags: option(0x60))
+        #expect(p2 == nil)
         // Releasing the right key leaves the Option flag set by the left key.
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: option(0x20)), .release)
-        XCTAssertFalse(detector.isDown)
+        let p3 = detector.flagsChanged(keyCode: 61, flags: option(0x20))
+        #expect(p3 == .release)
+        #expect(!detector.isDown)
     }
 
-    /// SunBrowser delivers the press twice; the copy must not end the dictation.
-    func testDuplicatePressIsNotARelease() {
+    @Test func testDuplicatePressIsNotARelease() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: option(0x40)), .press)
-        XCTAssertNil(detector.flagsChanged(keyCode: 61, flags: option(0x40)))
-        XCTAssertTrue(detector.isDown)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: []), .release)
+        let p1 = detector.flagsChanged(keyCode: 61, flags: option(0x40))
+        let p2 = detector.flagsChanged(keyCode: 61, flags: option(0x40))
+        #expect(p1 == .press)
+        #expect(p2 == nil)
+        #expect(detector.isDown)
+        let p3 = detector.flagsChanged(keyCode: 61, flags: [])
+        #expect(p3 == .release)
     }
 
-    func testDuplicatePressWithoutDeviceBitsIsNotARelease() {
+    @Test func testDuplicatePressWithoutDeviceBitsIsNotARelease() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: .option), .press)
-        XCTAssertNil(detector.flagsChanged(keyCode: 61, flags: .option))
-        XCTAssertEqual(detector.flagsChanged(keyCode: 61, flags: []), .release)
+        let p1 = detector.flagsChanged(keyCode: 61, flags: .option)
+        let p2 = detector.flagsChanged(keyCode: 61, flags: .option)
+        let p3 = detector.flagsChanged(keyCode: 61, flags: [])
+        #expect(p1 == .press)
+        #expect(p2 == nil)
+        #expect(p3 == .release)
     }
 
-    func testRightControlAndCommandUseTheirOwnBits() {
+    @Test func testRightControlAndCommandUseTheirOwnBits() {
         var control = PushToTalkDetector(key: .rightControl)
         let rightControl = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.control.rawValue | 0x2000)
-        XCTAssertEqual(control.flagsChanged(keyCode: 62, flags: rightControl), .press)
-        XCTAssertEqual(control.flagsChanged(keyCode: 62, flags: NSEvent.ModifierFlags(rawValue: 0x100)), .release)
+        let c1 = control.flagsChanged(keyCode: 62, flags: rightControl)
+        let c2 = control.flagsChanged(keyCode: 62, flags: NSEvent.ModifierFlags(rawValue: 0x100))
+        #expect(c1 == .press)
+        #expect(c2 == .release)
+
         var command = PushToTalkDetector(key: .rightCommand)
         let rightCommand = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.command.rawValue | 0x10)
-        XCTAssertEqual(command.flagsChanged(keyCode: 54, flags: rightCommand), .press)
-        XCTAssertNil(command.flagsChanged(keyCode: 54, flags: rightCommand))
+        let m1 = command.flagsChanged(keyCode: 54, flags: rightCommand)
+        let m2 = command.flagsChanged(keyCode: 54, flags: rightCommand)
+        #expect(m1 == .press)
+        #expect(m2 == nil)
     }
 
-    func testSpuriousReleaseWithoutPressIsIgnored() {
+    @Test func testSpuriousReleaseWithoutPressIsIgnored() {
         var detector = PushToTalkDetector(key: .rightOption)
-        XCTAssertNil(detector.flagsChanged(keyCode: 61, flags: []))
-        XCTAssertFalse(detector.isDown)
+        let rel = detector.flagsChanged(keyCode: 61, flags: [])
+        #expect(rel == nil)
+        #expect(!detector.isDown)
     }
 
-    func testResetForgetsAHeldKey() {
+    @Test func testResetForgetsAHeldKey() {
         var detector = PushToTalkDetector(key: .rightControl)
-        XCTAssertEqual(detector.flagsChanged(keyCode: 62, flags: .control), .press)
+        let p1 = detector.flagsChanged(keyCode: 62, flags: .control)
+        #expect(p1 == .press)
         detector.reset()
-        XCTAssertEqual(detector.flagsChanged(keyCode: 62, flags: .control), .press)
+        let p2 = detector.flagsChanged(keyCode: 62, flags: .control)
+        #expect(p2 == .press)
     }
 
-    func testEveryKeyHasADistinctKeyCode() {
-        XCTAssertEqual(Set(PushToTalkKey.allCases.map(\.keyCode)).count, PushToTalkKey.allCases.count)
+    @Test func testEveryKeyHasADistinctKeyCode() {
+        #expect(Set(PushToTalkKey.allCases.map(\.keyCode)).count == PushToTalkKey.allCases.count)
+    }
+
+    @Test func testDictationKeyIsAKeyNotAModifier() {
+        var detector = PushToTalkDetector(key: .dictationKey)
+        let f1 = detector.flagsChanged(keyCode: 79, flags: [])
+        let d1 = detector.keyDown(keyCode: 79)
+        let d2 = detector.keyDown(keyCode: 79)
+        let u1 = detector.keyUp(keyCode: 79)
+        let u2 = detector.keyUp(keyCode: 79)
+        #expect(f1 == nil)
+        #expect(d1 == .press)
+        #expect(d2 == nil)
+        #expect(u1 == .release)
+        #expect(u2 == nil)
+    }
+
+    @Test func testDictationKeyAcceptsPlainF5() {
+        var detector = PushToTalkDetector(key: .dictationKey)
+        let d1 = detector.keyDown(keyCode: 96)
+        let u1 = detector.keyUp(keyCode: 96)
+        let d2 = detector.keyDown(keyCode: 97)
+        #expect(d1 == .press)
+        #expect(u1 == .release)
+        #expect(d2 == nil)
+    }
+
+    @Test func testModifierKeysIgnoreKeyDown() {
+        var detector = PushToTalkDetector(key: .rightOption)
+        let d1 = detector.keyDown(keyCode: 61)
+        let d2 = detector.keyDown(keyCode: 79)
+        #expect(d1 == nil)
+        #expect(d2 == nil)
+    }
+
+    @Test func testTapToggles() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        let rel = tap.release(at: 10.2)
+        #expect(rel)
+    }
+
+    @Test func testLongPressIsNotATap() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        let rel = tap.release(at: 11)
+        #expect(!rel)
+    }
+
+    @Test func testShortcutIsNotATap() {
+        var tap = ModifierTap()
+        tap.press(at: 10)
+        tap.interrupt()
+        let rel = tap.release(at: 10.1)
+        #expect(!rel)
+    }
+
+    @Test func testReleaseWithoutPressIsNotATap() {
+        var tap = ModifierTap()
+        let rel = tap.release(at: 10)
+        #expect(!rel)
     }
 }

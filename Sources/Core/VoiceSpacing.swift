@@ -7,8 +7,8 @@ import Foundation
 /// punctuation (which carries its own space). Text that starts in Chinese never does. Text that
 /// ends in a Latin letter, digit, or closing punctuation gets a space after it when an English
 /// word follows straight on.
-enum VoiceSpacing {
-    static func padded(_ text: String, before previous: Character?, after next: Character?) -> String {
+public enum VoiceSpacing {
+    public static func padded(_ text: String, before previous: Character?, after next: Character?) -> String {
         guard !text.isEmpty else { return text }
         var result = text
         if needsLeadingSpace(after: previous, inserting: text) { result = " " + result }
@@ -16,14 +16,14 @@ enum VoiceSpacing {
         return result
     }
 
-    static func needsLeadingSpace(after previous: Character?, inserting text: String) -> Bool {
+    public static func needsLeadingSpace(after previous: Character?, inserting text: String) -> Bool {
         guard let first = text.first, isLatin(first), let previous else { return false }
         if previous.isWhitespace || noSpaceAfter.contains(previous) { return false }
         if previous.unicodeScalars.contains(where: isFullWidthPunctuation) { return false }
         return true
     }
 
-    static func needsTrailingSpace(inserting text: String, before next: Character?) -> Bool {
+    public static func needsTrailingSpace(inserting text: String, before next: Character?) -> Bool {
         guard let last = text.last, let next, isLatin(next) else { return false }
         return isLatin(last) || closingPunctuation.contains(last)
     }

@@ -1,38 +1,57 @@
 #!/usr/bin/env bash
-# Build Typeless-Rev.app. Prints the bundle path as the last line of output.
+# Build Cadence.app via SwiftPM. Prints the bundle path as the last line of output.
 #
 #   CONFIG=Debug scripts/build.sh      Debug build (default: Release)
-#   ARCHS="arm64 x86_64" scripts/build.sh   universal build (default: this Mac's architecture)
 #   SIGN_IDENTITY="Name" scripts/build.sh   sign with that identity ("-" = ad-hoc); see scripts/sign-identity.sh
-# Run the build output through `grep -E 'error|warning'` to skim a failed build.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CONFIG="${CONFIG:-Release}"
+RAW_CONFIG="${CONFIG:-Release}"
+case "${RAW_CONFIG}" in
+  Debug|debug)
+    CONFIG="Debug"
+    SWIFT_CONFIG="debug"
+    ;;
+  Release|release)
+    CONFIG="Release"
+    SWIFT_CONFIG="release"
+    ;;
+  *)
+    echo "error: unsupported CONFIG '$RAW_CONFIG' (expected Release or Debug)" >&2
+    exit 1
+    ;;
+esac
+
 cd "$ROOT"
 
 "$ROOT/scripts/fetch-vendor.sh" >&2
 [[ -f Resources/InputIcon.pdf ]] || swift scripts/make-icon.swift Resources/InputIcon.pdf >&2
 [[ -f Resources/AppIcon.icns ]] || swift scripts/make-app-icon.swift Resources/AppIcon.icns >&2
-xcodegen generate --quiet >&2
-
-ARCHS="${ARCHS:-$(uname -m)}"
 
 # A stable identity keeps the microphone permission across rebuilds (scripts/setup-signing.sh).
-# Xcode itself signs ad-hoc (its identity setting would also apply to the SwiftPM resource
-# bundles, which have no team); scripts/bundle-rime.sh, the last build phase, re-signs the app
-# with SIGN_IDENTITY.
 export SIGN_IDENTITY="$("$ROOT/scripts/sign-identity.sh")"
 echo "signing with: $SIGN_IDENTITY" >&2
 
-xcodebuild \
-  -project Typeless-Rev.xcodeproj \
-  -scheme TypelessRev \
-  -configuration "$CONFIG" \
-  -derivedDataPath build/DerivedData \
-  -destination 'platform=macOS' \
-  ARCHS="$ARCHS" ONLY_ACTIVE_ARCH=NO \
-  -quiet \
-  build >&2
+"$ROOT/scripts/swift-env.sh" swift build -c "$SWIFT_CONFIG" >&2
+BIN_DIR="$("$ROOT/scripts/swift-env.sh" swift build --show-bin-path -c "$SWIFT_CONFIG")"
 
-echo "$ROOT/build/DerivedData/Build/Products/$CONFIG/Typeless-Rev.app"
+APP="$ROOT/build/$CONFIG/Cadence.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+printf 'APPL????' >"$APP/Contents/PkgInfo"
+cp "$BIN_DIR/Cadence" "$APP/Contents/MacOS/Cadence"
+chmod +x "$APP/Contents/MacOS/Cadence"
+
+rsync -a --exclude='Info.plist' "$ROOT/Resources/" "$APP/Contents/Resources/"
+
+shopt -s nullglob
+for bundle in "$BIN_DIR"/*.bundle; do
+  cp -R "$bundle" "$APP/Contents/Resources/"
+done
+shopt -u nullglob
+
+"$ROOT/scripts/bundle-rime.sh" "$APP" >&2
+
+echo "$APP"

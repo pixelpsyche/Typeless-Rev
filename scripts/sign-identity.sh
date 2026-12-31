@@ -5,7 +5,7 @@
 # A stable identity keeps macOS's microphone grant across rebuilds; an ad-hoc signature changes
 # with every build and loses it. Order of preference:
 #   1. $SIGN_IDENTITY, if set ("-" forces ad-hoc)
-#   2. TypelessDev, the self-signed certificate made by scripts/setup-signing.sh
+#   2. CadenceDev, the self-signed certificate made by scripts/setup-signing.sh
 #   3. the first valid "Apple Development" certificate (a free Apple ID's Personal Team)
 #   4. ad-hoc
 # An identity only counts if codesign can use it without stopping to ask: the first use of a
@@ -33,7 +33,7 @@ candidates=()
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
   candidates+=("$SIGN_IDENTITY")
 else
-  grep -q '"TypelessDev"' <<<"$valid_identities" && candidates+=("TypelessDev")
+  grep -q '"CadenceDev"' <<<"$valid_identities" && candidates+=("CadenceDev")
   apple="$(grep -o '"Apple Development: [^"]*"' <<<"$valid_identities" | head -1 | tr -d '"')"
   [[ -n "$apple" ]] && candidates+=("$apple")
 fi

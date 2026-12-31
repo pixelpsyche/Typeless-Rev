@@ -3,23 +3,25 @@ import Foundation
 /// Words the speech recognizer should expect, handed to it as contextual strings so that it picks
 /// "current pipeline" over a sound-alike such as "popcorn pipeline".
 ///
-/// Two sources: distinctive words already in the field before the cursor (most recent first), and a
-/// fixed vocabulary of terms a general speech model tends to mishear. Chinese text in the field is
-/// skipped: picking keywords out of it would need a word segmenter.
-enum VocabularyHints {
+/// Three sources: distinctive words already in the field before the cursor (most recent first),
+/// user-defined custom vocabulary lines, and a curated vocabulary of terms general models tend
+/// to mishear. Chinese text in the field is skipped: picking keywords out of it would need a word
+/// segmenter.
+public enum VocabularyHints {
     /// The most terms handed to the recognizer, and the most of those taken from the field.
-    static let limit = 100
-    static let fieldLimit = 40
+    public static let limit = 100
+    public static let fieldLimit = 40
 
     /// Terms for any app.
-    static let general: [String] = [
-        "Typeless", "Rime", "pinyin", "dictation", "transcript", "polish", "prompt", "model", "pipeline",
+    public static let general: [String] = [
+        "Cadence", "Rime", "pinyin", "dictation", "transcript", "refine", "prompt", "model", "pipeline",
         "workflow", "context", "cursor", "input method", "push-to-talk", "Caps Lock", "macOS", "iPhone",
-        "AI", "LLM", "Claude", "ChatGPT", "Qwen", "MLX", "token", "API", "app", "bug", "feature", "update",
+        "AI", "LLM", "Claude", "Codex", "Antigravity", "Whisper", "ChatGPT", "token", "API", "app", "bug",
+        "feature", "update",
     ]
 
     /// Terms added in code editors and terminals.
-    static let code: [String] = [
+    public static let code: [String] = [
         "commit", "push", "pull request", "PR", "merge", "rebase", "branch", "repo", "GitHub", "diff",
         "build", "deploy", "refactor", "debug", "test", "unit test", "lint", "compile", "runtime",
         "async", "await", "callback", "closure", "struct", "enum", "protocol", "class", "function",
@@ -30,7 +32,7 @@ enum VocabularyHints {
     ]
 
     /// Common English words that say nothing about the topic.
-    static let stopwords: Set<String> = [
+    public static let stopwords: Set<String> = [
         "about", "above", "after", "again", "against", "also", "because", "been", "before", "being",
         "below", "between", "both", "but", "came", "could", "does", "doing", "done", "down", "during",
         "each", "even", "every", "from", "further", "gets", "going", "gonna", "good", "have", "having",
@@ -46,16 +48,27 @@ enum VocabularyHints {
         "who", "why", "yes", "you",
     ]
 
-    /// The terms for one utterance: words from `before` first, then the fixed vocabulary for `style`,
-    /// without case-insensitive duplicates and at most `limit` long.
-    static func terms(before: String?, style: AppStyle) -> [String] {
+    /// Parses user-editable vocabulary text (one term per line, ignoring `#` comments and blanks).
+    public static func parseCustom(_ raw: String) -> [String] {
+        raw.split(whereSeparator: \.isNewline).compactMap { line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return nil }
+            return trimmed
+        }
+    }
+
+    /// The terms for one utterance: words from `before` first, then `custom` terms, then the
+    /// fixed vocabulary for `style`, without case-insensitive duplicates and at most `limit` long.
+    public static func terms(before: String?, style: AppStyle, custom: [String] = []) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
         func add(_ term: String) {
-            guard result.count < limit, seen.insert(term.lowercased()).inserted else { return }
-            result.append(term)
+            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, result.count < limit, seen.insert(trimmed.lowercased()).inserted else { return }
+            result.append(trimmed)
         }
         keywords(in: before ?? "").forEach(add)
+        custom.forEach(add)
         general.forEach(add)
         if style == .code { code.forEach(add) }
         return result
@@ -64,7 +77,7 @@ enum VocabularyHints {
     /// Distinctive words of `text`, most recent first, at most `fieldLimit`: identifiers
     /// (camelCase, snake_case, kebab-case, with digits), capitalized words, and other words of
     /// four letters or more that are not stopwords. Acronyms count from two letters, capitalized words from three.
-    static func keywords(in text: String) -> [String] {
+    public static func keywords(in text: String) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
         for token in tokens(in: text).reversed() {

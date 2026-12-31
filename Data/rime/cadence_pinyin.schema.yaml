@@ -1,0 +1,155 @@
+# Rime schema
+# encoding: utf-8
+#
+# The Chinese mode of Cadence: Simplified Chinese pinyin + inline English words.
+# Built on rime-ice (native Simplified Chinese, no OpenCC overhead).
+
+schema:
+  schema_id: cadence_pinyin
+  name: Cadence Pinyin
+  version: "1.0"
+  description: Simplified Chinese pinyin with inline English support.
+
+switches:
+  - name: prediction
+    reset: 1
+
+engine:
+  processors:
+    - recognizer
+    - predictor
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - predict_translator
+    - punct_translator
+    - script_translator
+    - table_translator@english
+    - table_translator@cn_en
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - erase/^xx$/
+    - fuzz/^([zcs])h/$1/           # zh, ch, sh => z, c, s
+    - fuzz/^([zcs])([^h])/$1h$2/   # z, c, s => zh, ch, sh
+    - fuzz/([ei])n$/$1ng/          # en => eng, in => ing
+    - fuzz/([ei])ng$/$1n/          # eng => en, ing => in
+    - fuzz/an$/ang/                # an => ang, ian => iang, uan => uang
+    - fuzz/ang$/an/
+    - abbrev/^([a-z]).+$/$1/       # initials only
+    - abbrev/^([zcs]h).+$/$1/
+    # Common slips & v/u equivalence
+    - derive/^([nl])ve$/$1ue/correction
+    - derive/^([nl])ue$/$1ve/correction
+    - derive/^([jqxy])u/$1v/correction
+    - derive/un$/uen/correction
+    - derive/uen$/un/correction
+    - derive/ui$/uei/correction
+    - derive/uei$/ui/correction
+    - derive/iu$/iou/correction
+    - derive/iou$/iu/correction
+    - derive/([aeiou])ng$/$1gn/correction
+    - derive/([dtngkhrzcs])o(u|ng)$/$1o/correction
+    - derive/ong$/on/correction
+    - derive/ao$/oa/correction
+    - derive/([iu])a(o|ng?)$/a$1$2/correction
+
+translator:
+  dictionary: cadence_pinyin
+  prism: cadence_pinyin
+  enable_word_completion: true
+  enable_user_dict: true
+  enable_sentence: true
+  initial_quality: 1.2
+  preedit_format:
+    - xform/([jqxy])v/$1u/
+    - xform/([nl])v/$1ü/
+    - xform/([nl])ue/$1üe/
+
+english:
+  dictionary: cadence_eng
+  prism: cadence_eng
+  enable_completion: true
+  enable_sentence: false
+  enable_user_dict: false
+  initial_quality: 1.1
+  comment_format:
+    - xform/.*//
+
+cn_en:
+  dictionary: ""
+  user_dict: en_dicts/cn_en
+  db_class: stabledb
+  enable_completion: true
+  enable_sentence: false
+  initial_quality: 0.5
+  comment_format:
+    - xform/^.+$//
+
+key_binder:
+  bindings:
+    - { when: has_menu, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+    - { when: composing, accept: Shift+Tab, send: Page_Up }
+    - { when: composing, accept: Tab, send: Page_Down }
+    - { when: composing, accept: Control+p, send: Up }
+    - { when: composing, accept: Control+n, send: Down }
+
+recognizer:
+  patterns:
+    uppercase: "[A-Z][-_+.'0-9A-Za-z]*$"
+
+predictor:
+  db: predict.db
+  max_candidates: 5
+  max_iterations: 3
+
+# Every printable ASCII punctuation key maps to itself at the Rime layer;
+# Chinese-style punctuation (when chosen) is mapped cleanly in the controller.
+punctuator:
+  half_shape:
+    ',': ','
+    '.': '.'
+    '?': '?'
+    '!': '!'
+    ';': ';'
+    ':': ':'
+    '"': '"'
+    '(': '('
+    ')': ')'
+    '[': '['
+    ']': ']'
+    '{': '{'
+    '}': '}'
+    '<': '<'
+    '>': '>'
+    '/': '/'
+    '\': '\'
+    '|': '|'
+    '`': '`'
+    '~': '~'
+    '@': '@'
+    '#': '#'
+    '$': '$'
+    '%': '%'
+    '^': '^'
+    '&': '&'
+    '*': '*'
+    '-': '-'
+    '_': '_'
+    '+': '+'
+    '=': '='
+    '''': ''''

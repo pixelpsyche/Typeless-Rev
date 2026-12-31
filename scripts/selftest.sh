@@ -1,38 +1,44 @@
 #!/usr/bin/env bash
-# Build, then run the unit tests and the headless librime self-test.
-# SPEECH=1 also runs the speech self-test (downloads the en-US and zh-CN speech models on first run).
-# POLISH=1 also runs the polish-model self-test (needs scripts/prepare-model.sh to have been run).
+# Run the Swift Testing suite, build Cadence.app, and run headless self-tests.
+#
+#   SPEECH=1 scripts/selftest.sh    also run the speech pipeline self-test (downloads speech models on first run)
+#   AGENT=1  scripts/selftest.sh    also live-check local CLI agents (claude / codex / agy)
+#   WHISPER=1 scripts/selftest.sh   also run the WhisperKit self-test (downloads Whisper model on first run)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$("$ROOT/scripts/build.sh" | tail -1)"
-ARCH="${ARCHS:-$(uname -m)}"
 LOG="$ROOT/build/unit-tests.log"
+mkdir -p "$ROOT/build"
 
 echo "==> unit tests"
 cd "$ROOT"
-if xcodebuild test -project Typeless-Rev.xcodeproj -scheme TypelessRev \
-  -destination "platform=macOS,arch=${ARCH%% *}" -derivedDataPath build/DerivedData \
-  ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO >"$LOG" 2>&1; then
-  grep -E 'Executed [0-9]+ tests' "$LOG" | tail -1
+if "$ROOT/scripts/swift-env.sh" swift test >"$LOG" 2>&1; then
+  grep -E 'Test run with [0-9]+ tests' "$LOG" | tail -1 || tail -5 "$LOG"
 else
   tail -40 "$LOG" >&2
   echo "error: unit tests failed; full log: $LOG" >&2
   exit 1
 fi
 
+APP="$("$ROOT/scripts/build.sh" | tail -1)"
+
 echo "==> librime self-test"
-"$APP/Contents/MacOS/Typeless-Rev" --selftest
+"$APP/Contents/MacOS/Cadence" --selftest
 
 echo "==> menu bar and HUD self-test"
-"$APP/Contents/MacOS/Typeless-Rev" --selftest-ui
-
-if [[ "${POLISH:-0}" == 1 ]]; then
-  echo "==> polish self-test"
-  "$APP/Contents/MacOS/Typeless-Rev" --selftest-polish
-fi
+"$APP/Contents/MacOS/Cadence" --selftest-ui
 
 if [[ "${SPEECH:-0}" == 1 ]]; then
   echo "==> speech self-test"
-  "$APP/Contents/MacOS/Typeless-Rev" --selftest-speech
+  "$APP/Contents/MacOS/Cadence" --selftest-speech
+fi
+
+if [[ "${AGENT:-0}" == 1 ]]; then
+  echo "==> agent CLI self-test"
+  "$APP/Contents/MacOS/Cadence" --selftest-agent
+fi
+
+if [[ "${WHISPER:-0}" == 1 ]]; then
+  echo "==> whisper self-test"
+  "$APP/Contents/MacOS/Cadence" --selftest-whisper
 fi
