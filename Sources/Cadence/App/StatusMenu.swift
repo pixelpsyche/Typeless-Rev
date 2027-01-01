@@ -16,6 +16,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// Injectable for headless UI self-tests; defaults to live microphone permission status.
     var microphoneStatusProvider: () -> PermissionStatus = { MicrophonePermission.status }
+    var availableUpdateVersionProvider: () -> String? = {
+        MainActor.assumeIsolated { UpdateStore.shared.availableRelease?.version }
+    }
     var speechDataReady: Bool?
     var speechDataFailed = false
     var autoRefreshSpeechData = true
@@ -95,9 +98,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let switchTitle = InputStatus.mode == .english ? "Switch to 中文 (Pinyin)" : "Switch to English"
         add(switchTitle, #selector(toggleInputMode), symbol: "character.bubble")
 
-        // 4. Settings, About, Quit
+        // 4. Settings, Updates, About, Quit
         menu.addItem(.separator())
         add("Settings…", #selector(openSettings), key: ",", symbol: "gearshape")
+        if let version = availableUpdateVersionProvider() {
+            add("Update to Cadence \(version)…", #selector(checkForUpdates), symbol: "arrow.down.circle")
+        } else {
+            add("Check for Updates…", #selector(checkForUpdates), symbol: "arrow.triangle.2.circlepath")
+        }
         add("About Cadence", #selector(showAbout), symbol: "info.circle")
         add("Quit Cadence", #selector(quit), key: "q", symbol: "power")
     }
@@ -194,6 +202,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func openSettings() {
         Task { @MainActor in
             SettingsWindowController.shared.show()
+        }
+    }
+
+    @objc private func checkForUpdates() {
+        Task { @MainActor in
+            SettingsWindowController.shared.show(tab: .about)
+            if UpdateStore.shared.availableRelease == nil && !UpdateStore.shared.isBusy {
+                await UpdateStore.shared.checkNow(userInitiated: true)
+            }
         }
     }
 

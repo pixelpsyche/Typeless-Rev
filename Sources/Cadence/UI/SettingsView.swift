@@ -15,6 +15,8 @@ struct SettingsRootView: View {
                 VoiceSettingsView(store: store)
             case .refinement:
                 RefinementSettingsView(store: store)
+            case .about:
+                AboutSettingsView(store: store)
             }
         }
         .frame(width: SettingsWindowController.windowWidth)
@@ -565,6 +567,273 @@ private struct MLXModelRow: View {
                 .controlSize(.small)
                 .help("Remove \(model.name)")
             }
+        }
+    }
+}
+
+// MARK: - About & Updates Tab
+
+private struct AboutSettingsView: View {
+    @Bindable var store: SettingsStore
+
+    private var updates: UpdateStore { store.updateStore }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    appIconView
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Cadence")
+                            .font(.title3.weight(.semibold))
+                        Text("Version \(store.appVersion) (\(store.appBuildNumber))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("GitHub") {
+                        store.openURL(UpdateClient.repositoryURL)
+                    }
+                    .buttonStyle(.link)
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section {
+                updateStatusRow
+
+                Toggle("Automatically check for updates", isOn: $store.automaticallyCheckForUpdates)
+
+                Toggle("Automatically download and install updates", isOn: $store.automaticallyInstallUpdates)
+                    .disabled(!store.automaticallyCheckForUpdates)
+            } header: {
+                Text("Software Update")
+            } footer: {
+                Text("Updates come from GitHub Releases and are verified against Pixel Psyche LLC's Developer ID signature before installing.")
+            }
+
+            Section {
+                HStack(spacing: 16) {
+                    Button("Releases") {
+                        store.openURL(UpdateClient.releasesURL)
+                    }
+                    .buttonStyle(.link)
+
+                    Button("Report an Issue") {
+                        store.openURL(UpdateClient.issuesURL)
+                    }
+                    .buttonStyle(.link)
+
+                    Spacer()
+
+                    Text("© 2026 Pixel Psyche LLC")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var appIconView: some View {
+        if let icon = NSImage(named: "AppIcon") ?? NSApp.applicationIconImage {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: 44, height: 44)
+        } else {
+            Image(systemName: "keyboard")
+                .font(.system(size: 28))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 44, height: 44)
+        }
+    }
+
+    @ViewBuilder
+    private var updateStatusRow: some View {
+        switch updates.state {
+        case .idle:
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Check GitHub Releases for updates")
+                    if let checked = updates.lastCheckedAt {
+                        Text("Last checked \(checked.formatted(.relative(presentation: .named)))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("Check Now") {
+                    store.checkForUpdates()
+                }
+            }
+
+        case .checking:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Checking GitHub Releases…")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+
+        case .upToDate(let checkedAt):
+            HStack {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Cadence is up to date")
+                    Text("Version \(store.appVersion) · Checked \(checkedAt.formatted(.relative(presentation: .named)))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Check Now") {
+                    store.checkForUpdates()
+                }
+            }
+
+        case .available(let release):
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Cadence \(release.version) is available")
+                            .fontWeight(.medium)
+                        if let published = release.publishedAt {
+                            Text("Released \(published.formatted(date: .abbreviated, time: .omitted)) · Dictionaries and permissions stay intact")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Dictionaries, models, and permissions stay intact")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+
+                if let notes = release.notes, !notes.isEmpty {
+                    ScrollView {
+                        Text(notes)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 96)
+                    .padding(8)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                }
+
+                HStack(spacing: 8) {
+                    if updates.isDebugBuild {
+                        Button("Open Release on GitHub") {
+                            store.openURL(release.page)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Text("Debug builds aren't replaced in place")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button("Install and Restart") {
+                            store.installUpdate(release)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Release Notes") {
+                            store.openURL(release.page)
+                        }
+                        Spacer()
+                        Button("Skip This Version") {
+                            store.skipUpdate(release)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+
+        case .downloading(let release, let progress):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    if let progress {
+                        Text("Downloading Cadence \(release.version) (\(Int((progress * 100).rounded()))%)…")
+                    } else {
+                        Text("Downloading Cadence \(release.version)…")
+                    }
+                    Spacer()
+                    Button("Cancel") {
+                        store.cancelUpdateInstall()
+                    }
+                }
+                if let progress {
+                    ProgressView(value: progress, total: 1.0)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                }
+            }
+            .padding(.vertical, 2)
+
+        case .verifying(let release):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Verifying Cadence \(release.version)…")
+                    Text("Checking SHA-256 checksum and Developer ID signature")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancel") {
+                    store.cancelUpdateInstall()
+                }
+            }
+
+        case .installing(let release):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Installing Cadence \(release.version)…")
+                    Text("Replacing input method bundle and refreshing registration")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+        case .failed(let message, let release):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(release.map { "Couldn't install Cadence \($0.version)" } ?? "Update check failed")
+                            .fontWeight(.medium)
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    if let release {
+                        Button("Retry") {
+                            store.installUpdate(release)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Open Download Page") {
+                            store.openURL(release.page)
+                        }
+                    } else {
+                        Button("Try Again") {
+                            store.checkForUpdates()
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
         }
     }
 }

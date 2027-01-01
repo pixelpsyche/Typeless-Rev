@@ -67,7 +67,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Cadence</string>
+	<string>© 2026 Pixel Psyche LLC</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cadence listens while you hold or toggle the dictation key and turns your speech into text on this Mac.</string>
 	<key>tsInputMethodCharacterRepertoireKey</key>

@@ -100,6 +100,17 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
             case .off:
                 return 212
             }
+        case .about:
+            switch store.updateStore.state {
+            case .available:
+                return 498
+            case .failed:
+                return 416
+            case .downloading:
+                return 396
+            default:
+                return 368
+            }
         }
     }
 

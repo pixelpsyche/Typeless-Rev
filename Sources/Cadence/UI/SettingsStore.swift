@@ -12,6 +12,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case typing
     case voice
     case refinement
+    case about
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .typing: return "Typing"
         case .voice: return "Voice"
         case .refinement: return "Refinement"
+        case .about: return "About"
         }
     }
 
@@ -28,6 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .typing: return "keyboard"
         case .voice: return "mic"
         case .refinement: return "sparkles"
+        case .about: return "info.circle"
         }
     }
 
@@ -322,6 +325,8 @@ final class SettingsStore {
         }
     }
 
+    let updateStore: UpdateStore
+
     @ObservationIgnored private var isReloading = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -491,6 +496,23 @@ final class SettingsStore {
     var memoryPressurePaused = false
     var mlxDisabledByCrash = false
 
+    // MARK: - Updates
+
+    var automaticallyCheckForUpdates = true {
+        didSet {
+            guard !isReloading else { return }
+            VoiceSettings.setAutomaticallyCheckForUpdates(automaticallyCheckForUpdates)
+            updateStore.syncScheduleWithPreference()
+        }
+    }
+
+    var automaticallyInstallUpdates = false {
+        didSet {
+            guard !isReloading else { return }
+            VoiceSettings.setAutomaticallyInstallUpdates(automaticallyInstallUpdates)
+        }
+    }
+
     /// Monotonic counter bumped whenever the MLX bridge reports status changes so SwiftUI views refresh cleanly.
     var mlxRevision = 0
 
@@ -499,8 +521,9 @@ final class SettingsStore {
 
     // MARK: - Init
 
-    init(mlxBridge: (any MLXSettingsBridge)? = nil) {
+    init(mlxBridge: (any MLXSettingsBridge)? = nil, updateStore: UpdateStore? = nil) {
         self.mlxBridge = mlxBridge ?? LiveMLXSettingsBridge()
+        self.updateStore = updateStore ?? .shared
         self.mlxBridge.onChange = { [weak self] in
             self?.syncMLXState()
         }
@@ -541,6 +564,12 @@ final class SettingsStore {
                     self?.refreshSystemStatus()
                 }
             })
+        observers.append(
+            center.addObserver(forName: .updateStateChanged, object: updateStore, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.onLayoutAffectingChange?()
+                }
+            })
     }
 
     // MARK: - Synchronization
@@ -574,6 +603,8 @@ final class SettingsStore {
         unloadUnderMemoryPressure = VoiceSettings.autoDowngrade
         memoryPressurePaused = MemoryGovernor.tier > 0
         mlxDisabledByCrash = VoiceSettings.mlxDisabledByCrash
+        automaticallyCheckForUpdates = VoiceSettings.automaticallyCheckForUpdates
+        automaticallyInstallUpdates = VoiceSettings.automaticallyInstallUpdates
         mlxRevision &+= 1
     }
 
@@ -710,6 +741,38 @@ final class SettingsStore {
                 self.isRefreshingAgents = false
             }
         }
+    }
+
+    // MARK: - Updates & Links
+
+    var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+    }
+
+    var appBuildNumber: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+    }
+
+    func checkForUpdates() {
+        Task {
+            await updateStore.checkNow(userInitiated: true)
+        }
+    }
+
+    func installUpdate(_ release: UpdateClient.Release) {
+        updateStore.installAndRelaunch(release)
+    }
+
+    func cancelUpdateInstall() {
+        updateStore.cancelInstall()
+    }
+
+    func skipUpdate(_ release: UpdateClient.Release) {
+        updateStore.skipVersion(release.version)
+    }
+
+    func openURL(_ url: URL) {
+        NSWorkspace.shared.open(url)
     }
 
     /// Concrete CLI choices for the External CLI backend picker (excludes `.off`).
