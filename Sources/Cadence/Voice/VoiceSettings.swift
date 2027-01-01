@@ -36,6 +36,8 @@ enum VoiceSettings {
     static let fuzzyPinyinKey = "fuzzyPinyin"
     static let pinyinPredictionKey = "pinyinPrediction"
     static let showMenuBarIconKey = "showMenuBarIcon"
+    static let automaticallyCheckForUpdatesKey = "automaticallyCheckForUpdates"
+    static let automaticallyInstallUpdatesKey = "automaticallyInstallUpdates"
 
     /// Choices for automatic MLX model unload after idle (`0` = never).
     static let idleUnloadChoices: [(minutes: Int, title: String)] = [
@@ -264,5 +266,23 @@ enum VoiceSettings {
 
     static func setShowMenuBarIcon(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: showMenuBarIconKey)
+    }
+
+    // MARK: - Software Updates
+
+    static var automaticallyCheckForUpdates: Bool {
+        UserDefaults.standard.object(forKey: automaticallyCheckForUpdatesKey) as? Bool ?? true
+    }
+
+    static func setAutomaticallyCheckForUpdates(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: automaticallyCheckForUpdatesKey)
+    }
+
+    static var automaticallyInstallUpdates: Bool {
+        UserDefaults.standard.object(forKey: automaticallyInstallUpdatesKey) as? Bool ?? false
+    }
+
+    static func setAutomaticallyInstallUpdates(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: automaticallyInstallUpdatesKey)
     }
 }

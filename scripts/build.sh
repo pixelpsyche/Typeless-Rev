@@ -44,7 +44,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 cp "$BIN_DIR/Cadence" "$APP/Contents/MacOS/Cadence"
 chmod +x "$APP/Contents/MacOS/Cadence"
 
-rsync -a --exclude='Info.plist' "$ROOT/Resources/" "$APP/Contents/Resources/"
+rsync -a --exclude='Info.plist' --exclude='*.entitlements' "$ROOT/Resources/" "$APP/Contents/Resources/"
 
 shopt -s nullglob
 for bundle in "$BIN_DIR"/*.bundle; do

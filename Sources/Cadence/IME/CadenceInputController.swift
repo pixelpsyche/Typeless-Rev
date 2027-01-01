@@ -834,10 +834,12 @@ final class CadenceInputController: IMKInputController {
 
     /// Injects Cadence controls directly into macOS's native Input Source menu (no separate tray icon required).
     override func menu() -> NSMenu! {
-        Self.buildInputSourceMenu(
+        let availableVersion = MainActor.assumeIsolated { UpdateStore.shared.availableRelease?.version }
+        return Self.buildInputSourceMenu(
             mode: InputStatus.mode,
             rimeState: engine.state,
             microphoneStatus: MicrophonePermission.status,
+            availableUpdateVersion: availableVersion,
             target: self)
     }
 
@@ -851,6 +853,7 @@ final class CadenceInputController: IMKInputController {
         mode: InputMode,
         rimeState: RimeEngine.State,
         microphoneStatus: PermissionStatus,
+        availableUpdateVersion: String? = nil,
         target: AnyObject?
     ) -> NSMenu {
         let menu = NSMenu(title: "Cadence")
@@ -883,6 +886,9 @@ final class CadenceInputController: IMKInputController {
         let redeployTitle = rimeState == .deploying ? "Deploying Rime…" : "Redeploy Rime"
         add(redeployTitle, #selector(redeployRimeFromMenu(_:)), enabled: canRedeploy)
 
+        let updateTitle = availableUpdateVersion.map { "Update to Cadence \($0)…" } ?? "Check for Updates…"
+        add(updateTitle, #selector(checkForUpdatesFromMenu(_:)))
+
         add("About Cadence", #selector(showAboutFromMenu(_:)))
 
         return menu
@@ -912,6 +918,15 @@ final class CadenceInputController: IMKInputController {
 
     @objc func redeployRimeFromMenu(_ sender: Any?) {
         engine.redeploy()
+    }
+
+    @objc func checkForUpdatesFromMenu(_ sender: Any?) {
+        Task { @MainActor in
+            SettingsWindowController.shared.show(tab: .about)
+            if UpdateStore.shared.availableRelease == nil && !UpdateStore.shared.isBusy {
+                await UpdateStore.shared.checkNow(userInitiated: true)
+            }
+        }
     }
 
     @objc func showAboutFromMenu(_ sender: Any?) {

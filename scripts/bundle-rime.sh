@@ -19,6 +19,12 @@ ICE="$SRC/rime-ice"
 PREDICT_DB="$ROOT/vendor/rime-predict/predict-zhs.db"
 OCTAGRAM_GRAM="$ROOT/vendor/rime-octagram/zh-hans-t-essay-bgw.gram"
 IDENTITY="${SIGN_IDENTITY:--}"
+ENTITLEMENTS="$ROOT/Resources/Cadence.entitlements"
+
+HARDENED="${HARDENED_RUNTIME:-0}"
+if [[ "$IDENTITY" == "Developer ID Application:"* ]]; then
+  HARDENED=1
+fi
 
 FRAMEWORKS="$APP/Contents/Frameworks"
 SUPPORT="$APP/Contents/SharedSupport"
@@ -34,8 +40,21 @@ if [[ ! -f "$LIBRIME/lib/librime.1.dylib" \
   exit 1
 fi
 
-sign() {
-  codesign --force --sign "$IDENTITY" --timestamp=none "$@"
+sign_nested() {
+  if [[ "$HARDENED" == "1" ]]; then
+    codesign --force --sign "$IDENTITY" --options runtime --timestamp "$@"
+  else
+    codesign --force --sign "$IDENTITY" --timestamp=none "$@"
+  fi
+}
+
+sign_app() {
+  if [[ "$HARDENED" == "1" ]]; then
+    [[ -f "$ENTITLEMENTS" ]] || { echo "error: entitlements missing: $ENTITLEMENTS" >&2; exit 1; }
+    codesign --force --sign "$IDENTITY" --options runtime --timestamp --entitlements "$ENTITLEMENTS" "$@"
+  else
+    codesign --force --sign "$IDENTITY" --timestamp=none "$@"
+  fi
 }
 
 # Start from a clean slate so stale files never ship. Stray coverage dumps
@@ -97,18 +116,23 @@ if ! DYLD_LIBRARY_PATH="$LIBRIME/lib" "$LIBRIME/bin/rime_deployer" \
 fi
 
 # --- signing -----------------------------------------------------------------
+# Ensure copied SwiftPM resource files are user-writable and strip stray extended
+# attributes before signing so notarization & strict verification stay clean.
+chmod -R u+w "$APP"
+xattr -cr "$APP"
+
 # Nested code first (structured resource bundles, plugins, librime), then the app bundle.
 # Flat SwiftPM resource bundles without Info.plist are sealed automatically by signing $APP.
 shopt -s nullglob
 for bundle in "$APP/Contents/Resources"/*.bundle; do
   if [[ -f "$bundle/Contents/Info.plist" || -f "$bundle/Info.plist" ]]; then
-    sign "$bundle"
+    sign_nested "$bundle"
   fi
 done
 shopt -u nullglob
-sign "$FRAMEWORKS"/rime-plugins/*.dylib
-sign "$FRAMEWORKS/librime.1.dylib"
-sign "$APP"
+sign_nested "$FRAMEWORKS"/rime-plugins/*.dylib
+sign_nested "$FRAMEWORKS/librime.1.dylib"
+sign_app "$APP"
 
 # --- checks ------------------------------------------------------------------
 # Every dependency must resolve inside the bundle or the system.
@@ -139,7 +163,14 @@ for expected in \
 done
 
 codesign --verify --deep --strict "$APP" 2>&1 || { echo "error: bundle signature does not verify" >&2; bad=1; }
+if [[ "$HARDENED" == "1" ]]; then
+  for bin in "$APP" "$FRAMEWORKS/librime.1.dylib" "$FRAMEWORKS"/rime-plugins/*.dylib; do
+    info="$(codesign -dvv "$bin" 2>&1 || true)"
+    grep -q 'flags=0x10000(runtime)' <<<"$info" || { echo "error: missing Hardened Runtime flag on $bin" >&2; bad=1; }
+    grep -q '^Timestamp=' <<<"$info" || { echo "error: missing Apple secure timestamp on $bin" >&2; bad=1; }
+  done
+fi
 [[ $bad -eq 0 ]] || exit 1
 
-echo "signed with: $IDENTITY"
+echo "signed with: $IDENTITY (hardened=$HARDENED)"
 echo "bundled librime $(basename "$(readlink "$LIBRIME/lib/librime.dylib" 2>/dev/null || echo librime)") + rime-ice + octagram + predict-zhs into $(basename "$APP")"

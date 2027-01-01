@@ -19,11 +19,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RimeEngine.shared.start(.app)
         MemoryGovernor.shared.start()
         DictationKeyRemap.sync()
+        UpdateStore.shared.start()
         Task { await AgentRefiner.shared.refreshAvailability() }
         Log.app.info("input method server \(connectionName, privacy: .public) is up")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        UpdateStore.shared.stop()
         RimeEngine.shared.finalize()
     }
 }

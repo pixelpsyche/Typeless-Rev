@@ -26,6 +26,8 @@ enum UISelfTest {
         VoiceSettings.fuzzyPinyinKey,
         VoiceSettings.pinyinPredictionKey,
         VoiceSettings.showMenuBarIconKey,
+        VoiceSettings.automaticallyCheckForUpdatesKey,
+        VoiceSettings.automaticallyInstallUpdatesKey,
         KeyboardLayout.englishKey,
     ]
 
@@ -78,8 +80,15 @@ enum UISelfTest {
         check("input source menu has Switch to 中文 (Pinyin)", inputTitles.contains("Switch to 中文 (Pinyin)"))
         check("input source menu has Cadence Settings…", inputTitles.contains("Cadence Settings…"))
         check("input source menu has Redeploy Rime", inputTitles.contains("Redeploy Rime"))
+        check("input source menu has Check for Updates…", inputTitles.contains("Check for Updates…"))
         check("input source menu has About Cadence", inputTitles.contains("About Cadence"))
         check("input source menu hides mic prompt when allowed", !inputTitles.contains { $0.contains("Microphone") })
+
+        let inputMenuUpdate = CadenceInputController.buildInputSourceMenu(
+            mode: .english, rimeState: .ready, microphoneStatus: .allowed, availableUpdateVersion: "2.1.0", target: nil)
+        check(
+            "input source menu surfaces available update version",
+            inputMenuUpdate.items.map(\.title).contains("Update to Cadence 2.1.0…"))
 
         let inputMenuDenied = CadenceInputController.buildInputSourceMenu(
             mode: .chinese, rimeState: .deploying, microphoneStatus: .denied, target: nil)
@@ -93,6 +102,7 @@ enum UISelfTest {
         let status = StatusMenu()
         status.autoRefreshSpeechData = false
         status.microphoneStatusProvider = { .allowed }
+        status.availableUpdateVersionProvider = { nil }
         status.speechDataReady = true
         status.speechDataFailed = false
         status.install()
@@ -114,6 +124,7 @@ enum UISelfTest {
         check("menu has dynamic Switch to 中文 (Pinyin)", titles.contains("Switch to 中文 (Pinyin)"))
         let settingsItem = status.menu.items.first { $0.title == "Settings…" }
         check("menu has Settings… with ⌘,", settingsItem != nil && settingsItem?.keyEquivalent == ",")
+        check("menu has Check for Updates…", titles.contains("Check for Updates…"))
         check("menu has About Cadence", titles.contains("About Cadence"))
         let quitItem = status.menu.items.first { $0.title == "Quit Cadence" }
         check("menu has Quit Cadence with ⌘Q", quitItem != nil && quitItem?.keyEquivalent == "q")
@@ -182,7 +193,18 @@ enum UISelfTest {
 
         // MARK: Native Settings Window & Store
         let bridge = PreviewMLXSettingsBridge()
-        let store = SettingsStore(mlxBridge: bridge)
+        let updateSuiteName = "CadenceUISelfTestUpdate-\(UUID().uuidString)"
+        let updateDefaults = UserDefaults(suiteName: updateSuiteName)!
+        defer { UserDefaults().removePersistentDomain(forName: updateSuiteName) }
+        let testUpdateStore = UpdateStore(
+            currentVersionProvider: { "2.0.0" },
+            defaults: updateDefaults,
+            isDebugBuild: false,
+            relaunchHandler: { _ in },
+            terminateHandler: {},
+            promptHandler: { _ in })
+        testUpdateStore.setPreviewState(.upToDate(checkedAt: Date()), lastCheckedAt: Date())
+        let store = SettingsStore(mlxBridge: bridge, updateStore: testUpdateStore)
         let controller = SettingsWindowController(store: store)
         controller.show(tab: .typing)
         pumpRunLoop(seconds: 0.1)
@@ -265,6 +287,30 @@ enum UISelfTest {
         check("refineMode persists", VoiceSettings.refineMode == .correct)
         store.refinementEngine = .off
         check("refinementEngine persists Off without losing CLI choice", VoiceSettings.refinementEngine == .off && VoiceSettings.agentBackend == .claude)
+
+        // Switch to About & Updates tab
+        controller.selectTab(.about)
+        pumpRunLoop(seconds: 0.08)
+        check("About tab activates cleanly", controller.selectedTab == .about && controller.window.title == "About")
+        check("automaticallyCheckForUpdates defaults to true", store.automaticallyCheckForUpdates)
+        check("automaticallyInstallUpdates defaults to false", !store.automaticallyInstallUpdates)
+        store.automaticallyCheckForUpdates = false
+        check("automaticallyCheckForUpdates persists", !VoiceSettings.automaticallyCheckForUpdates)
+        store.automaticallyCheckForUpdates = true
+        store.automaticallyInstallUpdates = true
+        check("automaticallyInstallUpdates persists", VoiceSettings.automaticallyInstallUpdates)
+
+        // Exercise UpdateStore skip & available state transitions
+        let fakeRelease = UpdateClient.Release(
+            version: "2.1.0",
+            download: URL(string: "https://github.com/pixelpsyche/Typeless-Rev/releases/download/v2.1.0/Cadence-2.1.0.dmg")!,
+            page: URL(string: "https://github.com/pixelpsyche/Typeless-Rev/releases/tag/v2.1.0")!,
+            notes: "- Signed & notarized update")
+        testUpdateStore.setPreviewState(.available(fakeRelease), lastCheckedAt: Date())
+        pumpRunLoop(seconds: 0.05)
+        check("UpdateStore surfaces available release", testUpdateStore.availableRelease?.version == "2.1.0")
+        testUpdateStore.skipVersion("2.1.0")
+        check("UpdateStore skipVersion clears available release", testUpdateStore.availableRelease == nil && testUpdateStore.skippedVersion == "2.1.0")
 
         // Light & Dark appearance switch on Settings window
         controller.setAppearance(NSAppearance(named: .aqua))
@@ -372,7 +418,19 @@ enum UISelfTest {
         bridge.setPreviewStatus(.loaded, for: "minicpm5-1b")
         bridge.setPreviewStatus(.notDownloaded, for: "nanbeige4.3-3b")
 
-        let store = SettingsStore(mlxBridge: bridge)
+        let updateSuiteName = "CadenceUIScreenshotUpdate-\(UUID().uuidString)"
+        let updateDefaults = UserDefaults(suiteName: updateSuiteName)!
+        defer { UserDefaults().removePersistentDomain(forName: updateSuiteName) }
+        let previewUpdateStore = UpdateStore(
+            currentVersionProvider: { "2.0.0" },
+            defaults: updateDefaults,
+            isDebugBuild: false,
+            relaunchHandler: { _ in },
+            terminateHandler: {},
+            promptHandler: { _ in })
+        previewUpdateStore.setPreviewState(.upToDate(checkedAt: Date()), lastCheckedAt: Date())
+
+        let store = SettingsStore(mlxBridge: bridge, updateStore: previewUpdateStore)
         store.rimeState = .ready
         store.microphoneStatus = .allowed
         store.speechDataReady = true
@@ -418,8 +476,29 @@ enum UISelfTest {
         pumpRunLoop(seconds: 0.1)
         save("settings-refinement-light.png", image: captureWindow(controller.window))
 
-        // 4. Settings - Typing (Dark)
+        // 4. Settings - About & Updates (Light, Up to Date)
+        controller.selectTab(.about, animated: false)
+        pumpRunLoop(seconds: 0.25)
+        controller.updateContentHeight(animated: false)
+        pumpRunLoop(seconds: 0.1)
+        save("settings-about-light.png", image: captureWindow(controller.window))
+
+        // 5. Settings - About & Updates (Dark, Update Available preview)
+        let previewRelease = UpdateClient.Release(
+            version: "2.1.0",
+            download: URL(string: "https://github.com/pixelpsyche/Typeless-Rev/releases/download/v2.1.0/Cadence-2.1.0.dmg")!,
+            page: URL(string: "https://github.com/pixelpsyche/Typeless-Rev/releases/tag/v2.1.0")!,
+            notes: "- Native auto-updates from GitHub Releases\n- Apple Developer ID signing and notarization\n- Faster Pinyin predictions with lower memory footprint",
+            publishedAt: Date())
+        previewUpdateStore.setPreviewState(.available(previewRelease), lastCheckedAt: Date())
         controller.setAppearance(dark)
+        controller.selectTab(.about, animated: false)
+        pumpRunLoop(seconds: 0.25)
+        controller.updateContentHeight(animated: false)
+        pumpRunLoop(seconds: 0.1)
+        save("settings-about-update-dark.png", image: captureWindow(controller.window))
+
+        // 6. Settings - Typing (Dark)
         controller.selectTab(.typing, animated: false)
         pumpRunLoop(seconds: 0.25)
         controller.updateContentHeight(animated: false)
