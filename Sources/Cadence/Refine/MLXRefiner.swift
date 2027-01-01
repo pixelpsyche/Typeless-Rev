@@ -225,7 +225,7 @@ actor MLXRefiner {
             return (model, nil, nil, elapsed)
         }
 
-        let accepted = RefinePrompt.accept(reply, for: transcript, mode: mode, context: context)
+        let accepted = RefinePrompt.acceptLocalJSON(reply, for: transcript, mode: mode, context: context)
         Log.mlx.info(
             "local MLX \(model.rawValue, privacy: .public): \(accepted == nil ? "rejected" : "accepted", privacy: .public) in \(String(format: "%.2f", elapsed), privacy: .public)s, \(transcript.count) chars in, \(accepted?.count ?? reply.count) out")
         return (model, reply, accepted, elapsed)
@@ -317,7 +317,22 @@ actor MLXRefiner {
             instructions: instructions,
             generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: 0),
             additionalContext: extraContext)
-        let reply = try await session.respond(to: RefinePrompt.userMessage(for: transcript))
+        var reply = ""
+        var stoppedEarly = false
+        for try await chunk in session.streamResponse(
+            to: RefinePrompt.localUserMessage(for: transcript),
+            role: .user
+        ) {
+            reply += chunk
+            if RefinePrompt.extractJSONText(from: reply) != nil {
+                stoppedEarly = true
+                break
+            }
+        }
+        if stoppedEarly {
+            await session.synchronize()
+        }
+        try Task.checkCancellation()
         finished = true
         return reply
     }

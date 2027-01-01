@@ -9,7 +9,6 @@ enum UISelfTest {
         VoiceSettings.localeKey,
         VoiceSettings.pushToTalkKeyKey,
         VoiceSettings.triggerModeKey,
-        VoiceSettings.speechEngineKey,
         VoiceSettings.autoDowngradeKey,
         VoiceSettings.refinementEngineKey,
         VoiceSettings.mlxModelKey,
@@ -63,40 +62,38 @@ enum UISelfTest {
         }
         preferenceKeys.forEach { defaults.removeObject(forKey: $0) }
 
-        // MARK: SpeechEngine policy (Apple native only, no Whisper)
-        check(
-            "SpeechEngine only contains Apple native engines",
-            VoiceSettings.SpeechEngine.allCases == [.apple, .dictation],
-            VoiceSettings.SpeechEngine.allCases.map(\.rawValue).joined(separator: ", "))
-        check("SpeechEngine defaults to Apple Speech", VoiceSettings.speechEngine == .apple)
-
         // MARK: Native Input Source Menu (Zero extra tray icon by default)
         check("extra menu bar tray icon defaults to off", !VoiceSettings.showMenuBarIcon)
         let inputMenuReady = CadenceInputController.buildInputSourceMenu(
-            mode: .english, rimeState: .ready, microphoneStatus: .allowed, target: nil)
-        let inputTitles = inputMenuReady.items.map(\.title)
+            mode: .english, microphoneStatus: .allowed, target: nil)
+        let inputTitles = inputMenuReady.items.filter { !$0.isSeparatorItem }.map(\.title)
         print("      input source menu (ready): \(inputTitles.joined(separator: " | "))")
         check("input source menu is flat (no submenus)", inputMenuReady.items.allSatisfy { $0.submenu == nil })
+        check(
+            "input source menu puts Cadence Settings… first with attributedTitle and icon",
+            inputMenuReady.items.first?.title == "Cadence Settings…"
+                && inputMenuReady.items.first?.attributedTitle != nil
+                && inputMenuReady.items.first?.image != nil)
+        check(
+            "input source menu separates Cadence Settings… from items below",
+            inputMenuReady.items.count > 1 && inputMenuReady.items[1].isSeparatorItem)
         check("input source menu has Switch to 中文 (Pinyin)", inputTitles.contains("Switch to 中文 (Pinyin)"))
-        check("input source menu has Cadence Settings…", inputTitles.contains("Cadence Settings…"))
-        check("input source menu has Redeploy Rime", inputTitles.contains("Redeploy Rime"))
         check("input source menu has Check for Updates…", inputTitles.contains("Check for Updates…"))
-        check("input source menu has About Cadence", inputTitles.contains("About Cadence"))
+        check("input source menu omits Redeploy Rime", !inputTitles.contains { $0.contains("Redeploy") })
+        check("input source menu omits About Cadence", !inputTitles.contains("About Cadence"))
         check("input source menu hides mic prompt when allowed", !inputTitles.contains { $0.contains("Microphone") })
 
         let inputMenuUpdate = CadenceInputController.buildInputSourceMenu(
-            mode: .english, rimeState: .ready, microphoneStatus: .allowed, availableUpdateVersion: "2.1.0", target: nil)
+            mode: .english, microphoneStatus: .allowed, availableUpdateVersion: "2.1.0", target: nil)
         check(
             "input source menu surfaces available update version",
             inputMenuUpdate.items.map(\.title).contains("Update to Cadence 2.1.0…"))
 
         let inputMenuDenied = CadenceInputController.buildInputSourceMenu(
-            mode: .chinese, rimeState: .deploying, microphoneStatus: .denied, target: nil)
-        let deniedTitles = inputMenuDenied.items.map(\.title)
+            mode: .chinese, microphoneStatus: .denied, target: nil)
+        let deniedTitles = inputMenuDenied.items.filter { !$0.isSeparatorItem }.map(\.title)
         check("input source menu flips to Switch to English", deniedTitles.contains("Switch to English"))
         check("input source menu surfaces denied mic item", deniedTitles.contains("Microphone Access Denied…"))
-        check("input source menu disables Redeploy while deploying",
-            inputMenuDenied.items.first { $0.title == "Deploying Rime…" }?.isEnabled == false)
 
         // MARK: Optional StatusMenu (hidden by default, toggleable on demand)
         let status = StatusMenu()
@@ -188,8 +185,10 @@ enum UISelfTest {
         let liveBridge = LiveMLXSettingsBridge()
         check(
             "live bridge exposes exact LocalMLXModel catalog",
-            liveBridge.models.map(\.id) == LocalMLXModel.allCases.map(\.id))
-        check("live bridge defaults to minicpm5-1b", liveBridge.selectedModelID == LocalMLXModel.defaultModel.id)
+            liveBridge.models.map(\.id) == LocalMLXModel.allCases.map(\.id)
+                && liveBridge.models.map(\.id) == ["nanbeige4.3-3b"],
+            liveBridge.models.map(\.id).joined(separator: ", "))
+        check("live bridge defaults to nanbeige4.3-3b", liveBridge.selectedModelID == LocalMLXModel.defaultModel.id)
 
         // MARK: Native Settings Window & Store
         let bridge = PreviewMLXSettingsBridge()
@@ -197,7 +196,7 @@ enum UISelfTest {
         let updateDefaults = UserDefaults(suiteName: updateSuiteName)!
         defer { UserDefaults().removePersistentDomain(forName: updateSuiteName) }
         let testUpdateStore = UpdateStore(
-            currentVersionProvider: { "2.0.0" },
+            currentVersionProvider: { "2.0.2" },
             defaults: updateDefaults,
             isDebugBuild: false,
             relaunchHandler: { _ in },
@@ -245,10 +244,6 @@ enum UISelfTest {
         check("triggerMode persists", VoiceSettings.triggerMode == .hold)
         store.localeIdentifier = "en-US"
         check("localeIdentifier persists", VoiceSettings.localeIdentifier == "en-US")
-        store.appleSpeechModel = .longForm
-        check("appleSpeechModel persists Long-Form Speech", VoiceSettings.speechEngine == .apple)
-        store.appleSpeechModel = .dictation
-        check("appleSpeechModel persists Dictation (F5)", VoiceSettings.speechEngine == .dictation)
 
         // Switch to Refinement tab
         controller.selectTab(.refinement)
@@ -258,8 +253,9 @@ enum UISelfTest {
             controller.selectedTab == .refinement && controller.window.title == "Refinement")
         check("refinementEngine defaults to Local MLX", store.refinementEngine == .localMLX)
         check(
-            "curated MLX list contains only MiniCPM5 1B and Nanbeige 4.3 3B",
-            store.mlxModels.map(\.id) == ["minicpm5-1b", "nanbeige4.3-3b"],
+            "curated MLX list contains only Nanbeige 4.3 3B",
+            store.mlxModels.map(\.id) == ["nanbeige4.3-3b"]
+                && store.mlxModels.map(\.id) == LocalMLXModel.allCases.map(\.id),
             store.mlxModels.map(\.id).joined(separator: ", "))
 
         store.downloadMLXModel("nanbeige4.3-3b")
@@ -415,15 +411,14 @@ enum UISelfTest {
         let dark = NSAppearance(named: .darkAqua)!
 
         let bridge = PreviewMLXSettingsBridge()
-        bridge.selectedModelID = "minicpm5-1b"
-        bridge.setPreviewStatus(.loaded, for: "minicpm5-1b")
-        bridge.setPreviewStatus(.notDownloaded, for: "nanbeige4.3-3b")
+        bridge.selectedModelID = "nanbeige4.3-3b"
+        bridge.setPreviewStatus(.loaded, for: "nanbeige4.3-3b")
 
         let updateSuiteName = "CadenceUIScreenshotUpdate-\(UUID().uuidString)"
         let updateDefaults = UserDefaults(suiteName: updateSuiteName)!
         defer { UserDefaults().removePersistentDomain(forName: updateSuiteName) }
         let previewUpdateStore = UpdateStore(
-            currentVersionProvider: { "2.0.0" },
+            currentVersionProvider: { "2.0.2" },
             defaults: updateDefaults,
             isDebugBuild: false,
             relaunchHandler: { _ in },
@@ -432,7 +427,6 @@ enum UISelfTest {
         previewUpdateStore.setPreviewState(.upToDate(checkedAt: Date()), lastCheckedAt: Date())
 
         let store = SettingsStore(mlxBridge: bridge, updateStore: previewUpdateStore)
-        store.rimeState = .ready
         store.microphoneStatus = .allowed
         store.speechDataReady = true
         store.speechDataInstalling = false

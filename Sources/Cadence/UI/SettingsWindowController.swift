@@ -112,13 +112,13 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
     private func preferredContentHeight(for tab: SettingsTab) -> CGFloat {
         switch tab {
         case .typing:
-            return 628
+            return 576
         case .voice:
-            return 446
+            return 386
         case .refinement:
             switch store.refinementEngine {
             case .localMLX:
-                return 526
+                return 462
             case .externalCLI:
                 return 472
             case .off:

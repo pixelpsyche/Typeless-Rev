@@ -3,10 +3,6 @@ import CadenceCore
 import Foundation
 import Observation
 
-extension Notification.Name {
-    static let rimeStateChanged = Notification.Name("CadenceRimeStateChanged")
-}
-
 /// Top-level tabs in the native macOS Settings window.
 enum SettingsTab: String, CaseIterable, Identifiable {
     case typing
@@ -36,32 +32,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var toolbarIdentifier: NSToolbarItem.Identifier {
         NSToolbarItem.Identifier("CadenceSettingsTab.\(rawValue)")
-    }
-}
-
-/// Apple's on-device speech recognition models exposed in Voice settings.
-enum AppleSpeechModelChoice: String, CaseIterable, Identifiable {
-    case longForm
-    case dictation
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .longForm: return "Apple Speech (Recommended)"
-        case .dictation: return "Dictation (F5)"
-        }
-    }
-
-    init(speechEngine: VoiceSettings.SpeechEngine) {
-        self = speechEngine == .dictation ? .dictation : .longForm
-    }
-
-    var speechEngine: VoiceSettings.SpeechEngine {
-        switch self {
-        case .longForm: return .apple
-        case .dictation: return .dictation
-        }
     }
 }
 
@@ -95,7 +65,6 @@ struct MLXModelInfo: Identifiable, Equatable {
     var id: String { model.id }
     var name: String {
         switch model {
-        case .minicpm5_1b: return "MiniCPM5 1B"
         case .nanbeige43_3b: return "Nanbeige 4.3 3B"
         }
     }
@@ -112,10 +81,8 @@ struct MLXModelInfo: Identifiable, Equatable {
 
     static let curated: [MLXModelInfo] = LocalMLXModel.allCases.map { model in
         switch model {
-        case .minicpm5_1b:
-            return MLXModelInfo(model: model, quantization: "4-bit", note: "Fast")
         case .nanbeige43_3b:
-            return MLXModelInfo(model: model, quantization: "OptiQ 4-bit", note: "Looped 3B")
+            return MLXModelInfo(model: model, quantization: "OptiQ 4-bit", note: nil)
         }
     }
 }
@@ -178,7 +145,7 @@ final class LiveMLXSettingsBridge: MLXSettingsBridge {
     var selectedModelID: String {
         get { VoiceSettings.mlxModel.id }
         set {
-            guard let model = LocalMLXModel(rawValue: newValue), LocalMLXModel.isAllowed(model) else { return }
+            guard let model = LocalMLXModel(rawValue: newValue) else { return }
             guard model != VoiceSettings.mlxModel else { return }
             VoiceSettings.setMLXModel(model)
             MLXModelInstaller.shared.refresh(for: model)
@@ -213,7 +180,7 @@ final class LiveMLXSettingsBridge: MLXSettingsBridge {
     }
 
     func download(modelID: String) {
-        guard let model = LocalMLXModel(rawValue: modelID), LocalMLXModel.isAllowed(model) else { return }
+        guard let model = LocalMLXModel(rawValue: modelID) else { return }
         selectedModelID = model.id
         MLXModelInstaller.shared.install(model)
         onChange?()
@@ -226,7 +193,7 @@ final class LiveMLXSettingsBridge: MLXSettingsBridge {
     }
 
     func load(modelID: String) {
-        guard let model = LocalMLXModel(rawValue: modelID), LocalMLXModel.isAllowed(model) else { return }
+        guard let model = LocalMLXModel(rawValue: modelID) else { return }
         VoiceSettings.setMLXModel(model)
         Task {
             if MLXRefiner.loadedModel != model {
@@ -374,7 +341,6 @@ final class SettingsStore {
             guard !isReloading else { return }
             VoiceSettings.setFuzzyPinyin(fuzzyPinyin)
             RimeEngine.shared.syncFuzzyPinyin(fuzzyPinyin, redeployIfChanged: true)
-            rimeState = RimeEngine.shared.state
         }
     }
 
@@ -393,8 +359,6 @@ final class SettingsStore {
             StatusMenu.shared.setVisible(showMenuBarIcon)
         }
     }
-
-    var rimeState: RimeEngine.State = .idle
 
     // MARK: - Voice
 
@@ -417,14 +381,6 @@ final class SettingsStore {
         didSet {
             guard !isReloading else { return }
             VoiceSettings.setLocale(localeIdentifier)
-            refreshSpeechDataStatus()
-        }
-    }
-
-    var appleSpeechModel: AppleSpeechModelChoice = .longForm {
-        didSet {
-            guard !isReloading else { return }
-            VoiceSettings.setSpeechEngine(appleSpeechModel.speechEngine)
             refreshSpeechDataStatus()
         }
     }
@@ -546,12 +502,6 @@ final class SettingsStore {
                 }
             })
         observers.append(
-            center.addObserver(forName: .rimeStateChanged, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.rimeState = RimeEngine.shared.state
-                }
-            })
-        observers.append(
             center.addObserver(forName: .memoryTierChanged, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.memoryPressurePaused = MemoryGovernor.tier > 0
@@ -586,12 +536,10 @@ final class SettingsStore {
         fuzzyPinyin = VoiceSettings.fuzzyPinyin
         pinyinPrediction = VoiceSettings.pinyinPrediction
         showMenuBarIcon = VoiceSettings.showMenuBarIcon
-        rimeState = RimeEngine.shared.state
 
         pushToTalkKey = VoiceSettings.pushToTalkKey
         triggerMode = VoiceSettings.triggerMode
         localeIdentifier = VoiceSettings.localeIdentifier
-        appleSpeechModel = AppleSpeechModelChoice(speechEngine: VoiceSettings.speechEngine)
 
         refinementEngine = VoiceSettings.refinementEngine
         refineMode = VoiceSettings.refineMode
@@ -610,7 +558,6 @@ final class SettingsStore {
 
     func refreshSystemStatus() {
         refreshEnglishLayouts()
-        rimeState = RimeEngine.shared.state
         microphoneStatus = MicrophonePermission.status
         speechDataInstalling = VoiceAssets.isInstalling
         customVocabularyCount = AppPaths.customVocabulary().count
@@ -632,10 +579,9 @@ final class SettingsStore {
 
     func refreshSpeechDataStatus() {
         let locales = VoiceSettings.recognition(hint: nil).locales
-        let model = appleSpeechModel.speechEngine == .apple ? SpeechModel.speech : SpeechModel.dictation
         speechDataInstalling = VoiceAssets.isInstalling
         Task {
-            let ready = await VoiceAssets.areInstalled(locales: locales, model: model)
+            let ready = await VoiceAssets.areInstalled(locales: locales)
             await MainActor.run {
                 self.speechDataReady = ready
                 self.speechDataInstalling = VoiceAssets.isInstalling
@@ -694,11 +640,6 @@ final class SettingsStore {
         NSWorkspace.shared.open(AppPaths.userDataDir)
     }
 
-    func redeployRime() {
-        RimeEngine.shared.redeploy()
-        rimeState = RimeEngine.shared.state
-    }
-
     func fixMicrophone() {
         if microphoneStatus == .notDetermined {
             MicrophonePermission.request { [weak self] status in
@@ -713,8 +654,7 @@ final class SettingsStore {
         speechDataFailed = false
         speechDataInstalling = true
         let locales = VoiceSettings.recognition(hint: nil).locales
-        let model = appleSpeechModel.speechEngine == .apple ? SpeechModel.speech : SpeechModel.dictation
-        VoiceAssets.install(locales: locales, model: model) { [weak self] result in
+        VoiceAssets.install(locales: locales) { [weak self] result in
             guard let self else { return }
             self.speechDataInstalling = false
             if case .failure(let error) = result {
@@ -746,11 +686,11 @@ final class SettingsStore {
     // MARK: - Updates & Links
 
     var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.2"
     }
 
     var appBuildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
     }
 
     func checkForUpdates() {

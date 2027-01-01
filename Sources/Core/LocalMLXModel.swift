@@ -44,17 +44,16 @@ public enum LocalMLXPolicyError: Error, Equatable, Sendable {
     case invalidDownloadURL(id: String)
 }
 
-/// Curated on-device MLX 4-bit models for in-process speech refinement.
+/// Curated on-device MLX 4-bit model for in-process speech refinement.
 ///
-/// Policy: strictly `< 2.0B` 4-bit MLX (`openbmb/MiniCPM5-1B-MLX`) plus the explicitly
-/// allowlisted looped 3B exception (`mlx-community/Nanbeige4.3-3B-OptiQ-4bit`).
-/// Arbitrary `>= 2.0B` checkpoints (4B, 9B, etc.) are rejected to protect IME memory headroom.
+/// Policy: strictly `< 2.0B` 4-bit MLX plus the explicitly allowlisted looped 3B exception
+/// (`mlx-community/Nanbeige4.3-3B-OptiQ-4bit`). Arbitrary un-allowlisted `>= 2.0B` checkpoints
+/// (4B, 9B, etc.) are rejected to protect IME memory headroom.
 public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
-    case minicpm5_1b = "minicpm5-1b"
     case nanbeige43_3b = "nanbeige4.3-3b"
 
-    /// Default lightweight model (~610 MB on disk).
-    public static let defaultModel: LocalMLXModel = .minicpm5_1b
+    /// Default on-device refinement model (~3.3 GB on disk).
+    public static let defaultModel: LocalMLXModel = .nanbeige43_3b
 
     /// Strict upper parameter limit (exclusive) for general local MLX models, in billions.
     public static let maxAllowedParametersBillions: Double = 2.0
@@ -108,28 +107,24 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .minicpm5_1b: return "MiniCPM5 1B (4-bit)"
         case .nanbeige43_3b: return "Nanbeige4.3 3B OptiQ (4-bit)"
         }
     }
 
     public var title: String {
         switch self {
-        case .minicpm5_1b: return "MiniCPM5 1B · 610 MB (Default)"
         case .nanbeige43_3b: return "Nanbeige4.3 3B · 3.3 GB (Looped)"
         }
     }
 
     public var shortName: String {
         switch self {
-        case .minicpm5_1b: return "MiniCPM5 1B"
         case .nanbeige43_3b: return "Nanbeige 3B"
         }
     }
 
     public var parameterBillions: Double {
         switch self {
-        case .minicpm5_1b: return 1.0
         case .nanbeige43_3b: return 3.0
         }
     }
@@ -148,7 +143,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Pinned Hugging Face MLX repository (`owner/name`).
     public var repository: String {
         switch self {
-        case .minicpm5_1b: return "openbmb/MiniCPM5-1B-MLX"
         case .nanbeige43_3b: return "mlx-community/Nanbeige4.3-3B-OptiQ-4bit"
         }
     }
@@ -156,7 +150,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Pinned commit SHA so downloaded weights and checksums never drift.
     public var revision: String {
         switch self {
-        case .minicpm5_1b: return "c973e24a2c77861038301f4e27d1b34a5931fc91"
         case .nanbeige43_3b: return "c87780909fd6a2b9074c35a7bbc2ff6dd74c8d13"
         }
     }
@@ -164,8 +157,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Canonical upstream model card URL for display in Settings.
     public var sourceURL: URL {
         switch self {
-        case .minicpm5_1b:
-            return URL(string: "https://huggingface.co/openbmb/MiniCPM5-1B")!
         case .nanbeige43_3b:
             return URL(string: "https://huggingface.co/Nanbeige/Nanbeige4.3-3B")!
         }
@@ -194,18 +185,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Metadata, config, and tokenizer files fetched before the weights.
     public var configFiles: [LocalMLXModelFile] {
         switch self {
-        case .minicpm5_1b:
-            return [
-                LocalMLXModelFile(name: "config.json", expectedBytes: 926),
-                LocalMLXModelFile(name: "generation_config.json", expectedBytes: 201),
-                LocalMLXModelFile(name: "tokenizer_config.json", expectedBytes: 417),
-                LocalMLXModelFile(name: "chat_template.jinja", expectedBytes: 9_062),
-                LocalMLXModelFile(name: "model.safetensors.index.json", expectedBytes: 39_380),
-                LocalMLXModelFile(
-                    name: "tokenizer.json",
-                    sha256: "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81",
-                    expectedBytes: 9_894_271),
-            ]
         case .nanbeige43_3b:
             return [
                 LocalMLXModelFile(name: "config.json", expectedBytes: 44_019),
@@ -224,11 +203,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Primary quantized weights file with pinned SHA-256 verification.
     public var weightsFile: LocalMLXModelFile {
         switch self {
-        case .minicpm5_1b:
-            return LocalMLXModelFile(
-                name: "model.safetensors",
-                sha256: "a23e0c5c79944a0b2cc92cb9ab79376b4dce41e2312383727e21ee43fe19cb4f",
-                expectedBytes: 608_026_621)
         case .nanbeige43_3b:
             return LocalMLXModelFile(
                 name: "model.safetensors",
@@ -245,7 +219,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Free disk headroom required before downloading.
     public var requiredFreeBytes: Int64 {
         switch self {
-        case .minicpm5_1b: return 1_200_000_000
         case .nanbeige43_3b: return 4_500_000_000
         }
     }
@@ -253,14 +226,12 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Approximate unified memory footprint once loaded, used for `MemoryGovernor.canLoad`.
     public var estimatedMemoryBytes: Int64 {
         switch self {
-        case .minicpm5_1b: return 950_000_000
         case .nanbeige43_3b: return 3_800_000_000
         }
     }
 
     public var downloadSizeLabel: String {
         switch self {
-        case .minicpm5_1b: return "610 MB"
         case .nanbeige43_3b: return "3.3 GB"
         }
     }
@@ -272,7 +243,6 @@ public enum LocalMLXModel: String, CaseIterable, Identifiable, Sendable {
     /// Scales local inference timeout for larger models.
     public var timeoutScale: Double {
         switch self {
-        case .minicpm5_1b: return 1.15
         case .nanbeige43_3b: return 1.8
         }
     }

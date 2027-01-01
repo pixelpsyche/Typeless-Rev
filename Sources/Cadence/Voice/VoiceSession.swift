@@ -53,8 +53,6 @@ final class VoiceSession {
     var onSilence: (() -> Void)?
 
     private let recognition: Recognition
-    private let model: SpeechModel
-    private let longForm: Bool
     private let silenceTimeout: Duration?
     private let hints: [String]
     private let feed: AudioFeed
@@ -82,13 +80,10 @@ final class VoiceSession {
     static let speechLevel: Float = 0.3
 
     init(
-        recognition: Recognition, model: SpeechModel = .dictation, longForm: Bool = false,
-        hints: [String] = [], feed: AudioFeed = MicrophoneFeed(),
+        recognition: Recognition, hints: [String] = [], feed: AudioFeed = MicrophoneFeed(),
         finalizeTimeout: Duration = .seconds(3), silenceTimeout: Duration? = nil
     ) {
         self.recognition = recognition
-        self.model = model
-        self.longForm = longForm
         self.silenceTimeout = silenceTimeout
         self.hints = hints
         self.tracks = Array(repeating: RecognitionTrack(), count: recognition.locales.count)
@@ -97,10 +92,10 @@ final class VoiceSession {
     }
 
     convenience init(
-        locale: Locale, model: SpeechModel = .dictation, feed: AudioFeed = MicrophoneFeed(),
+        locale: Locale, feed: AudioFeed = MicrophoneFeed(),
         finalizeTimeout: Duration = .seconds(3)
     ) {
-        self.init(recognition: .fixed(locale), model: model, feed: feed, finalizeTimeout: finalizeTimeout)
+        self.init(recognition: .fixed(locale), feed: feed, finalizeTimeout: finalizeTimeout)
     }
 
     private static func confidence(of text: AttributedString) -> (sum: Double, weight: Int)? {
@@ -155,15 +150,15 @@ final class VoiceSession {
             let microphone = startedAt.duration(to: .now)
             await MainActor.run { self.microphoneAt = microphone }
 
-            var modules: [any SpeechModule] = []
+            var modules: [SpeechTranscriber] = []
             for locale in recognition.locales {
-                guard let resolved = await model.supportedLocale(equivalentTo: locale) else {
+                guard let resolved = await SpeechModel.supportedLocale(equivalentTo: locale) else {
                     throw VoiceError.unsupportedLocale(locale.identifier)
                 }
-                guard await VoiceAssets.isInstalled(model, locale: resolved) else {
+                guard await VoiceAssets.isInstalled(locale: resolved) else {
                     throw VoiceError.assetsMissing(resolved.identifier)
                 }
-                modules.append(model.module(locale: resolved, longForm: longForm))
+                modules.append(SpeechModel.module(locale: resolved))
             }
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
                 throw VoiceError.noAudioFormat
@@ -324,7 +319,7 @@ final class VoiceSession {
             trackDetail = ""
         }
         Log.ime.info(
-            "voice summary: \(outcome, privacy: .public), \(String(describing: self.model), privacy: .public)\(trackDetail, privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, microphone \(seconds(self.microphoneAt), privacy: .public), ready \(seconds(self.readyAt), privacy: .public), first text \(seconds(self.firstTextAt), privacy: .public), total \(seconds(self.startedAt.duration(to: .now)), privacy: .public)")
+            "voice summary: \(outcome, privacy: .public), speech\(trackDetail, privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, microphone \(seconds(self.microphoneAt), privacy: .public), ready \(seconds(self.readyAt), privacy: .public), first text \(seconds(self.firstTextAt), privacy: .public), total \(seconds(self.startedAt.duration(to: .now)), privacy: .public)")
     }
 
     private func fail(_ error: VoiceError) {
