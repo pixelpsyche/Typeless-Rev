@@ -36,7 +36,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(stateChanged), name: .inputModeChanged, object: nil)
             engine.onStateChange = { [weak self] _ in
-                NotificationCenter.default.post(name: .rimeStateChanged, object: nil)
                 self?.stateChanged()
             }
         }
@@ -168,7 +167,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func refreshSpeechData() {
         let locales = speechLocales()
         Task {
-            let ready = await VoiceAssets.areInstalled(locales: locales, model: VoiceSettings.speechModel)
+            let ready = await VoiceAssets.areInstalled(locales: locales)
             await MainActor.run { self.speechDataReady = ready }
         }
     }
@@ -185,7 +184,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func downloadSpeechData() {
         speechDataFailed = false
-        VoiceAssets.install(locales: speechLocales(), model: VoiceSettings.speechModel) { [weak self] result in
+        VoiceAssets.install(locales: speechLocales()) { [weak self] result in
             if case .failure(let error) = result {
                 Log.app.error("speech data install failed: \(error.message, privacy: .public)")
                 self?.speechDataFailed = true

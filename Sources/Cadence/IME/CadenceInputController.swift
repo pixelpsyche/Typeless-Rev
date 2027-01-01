@@ -518,9 +518,8 @@ final class CadenceInputController: IMKInputController {
         dictation = context
         let hints = VocabularyHints.terms(
             before: context.before, style: context.style, custom: AppPaths.customVocabulary())
-        let model = VoiceSettings.speechModel
         let session = VoiceSession(
-            recognition: recognition, model: model, longForm: toggled, hints: hints,
+            recognition: recognition, hints: hints,
             silenceTimeout: toggled ? VoiceSettings.toggleSilenceTimeout : nil)
         session.onText = { [weak self, weak session] text in
             guard let self, let session, self.voice === session else { return }
@@ -533,7 +532,7 @@ final class CadenceInputController: IMKInputController {
         session.onLevel = { level in VoiceHUD.shared.setLevel(level) }
         session.onFailure = { [weak self, weak session] error in
             guard let self, let session, self.voice === session else { return }
-            self.failVoice(error, recognition: recognition, model: model)
+            self.failVoice(error, recognition: recognition)
         }
         session.onSilence = { [weak self, weak session] in
             guard let self, let session, self.voice === session else { return }
@@ -703,7 +702,7 @@ final class CadenceInputController: IMKInputController {
         recent.record(padded, context: context, caretAfter: caret == NSNotFound ? nil : caret)
     }
 
-    private func failVoice(_ error: VoiceError, recognition: Recognition, model: SpeechModel) {
+    private func failVoice(_ error: VoiceError, recognition: Recognition) {
         voice = nil
         dictation = nil
         voiceReleased = false
@@ -713,16 +712,16 @@ final class CadenceInputController: IMKInputController {
         clearMarkedText(client)
         let anchor = caretRect(client)
         if case .assetsMissing = error {
-            installSpeechAssets(locales: recognition.locales, model: model, anchor: anchor)
+            installSpeechAssets(locales: recognition.locales, anchor: anchor)
         } else {
             Log.ime.error("voice failed: \(error.message, privacy: .public)")
             CandidatePanel.shared.presentTip(error.message, anchor: anchor, duration: 4)
         }
     }
 
-    private func installSpeechAssets(locales: [Locale], model: SpeechModel, anchor: NSRect) {
+    private func installSpeechAssets(locales: [Locale], anchor: NSRect) {
         CandidatePanel.shared.presentTip("Downloading speech data…", anchor: anchor, duration: 600)
-        VoiceAssets.install(locales: locales, model: model) { [weak self] result in
+        VoiceAssets.install(locales: locales) { [weak self] result in
             guard let self, self.voice == nil else { return }
             switch result {
             case .success:
@@ -837,7 +836,6 @@ final class CadenceInputController: IMKInputController {
         let availableVersion = MainActor.assumeIsolated { UpdateStore.shared.availableRelease?.version }
         return Self.buildInputSourceMenu(
             mode: InputStatus.mode,
-            rimeState: engine.state,
             microphoneStatus: MicrophonePermission.status,
             availableUpdateVersion: availableVersion,
             target: self)
@@ -851,13 +849,34 @@ final class CadenceInputController: IMKInputController {
     /// Builds the flat IMK-compatible menu inserted into the system Input Source dropdown.
     static func buildInputSourceMenu(
         mode: InputMode,
-        rimeState: RimeEngine.State,
         microphoneStatus: PermissionStatus,
         availableUpdateVersion: String? = nil,
         target: AnyObject?
     ) -> NSMenu {
         let menu = NSMenu(title: "Cadence")
         menu.autoenablesItems = false
+
+        // Prominent top slot for Cadence Settings, visually distinct from macOS's bottom "Open Keyboard Settings…".
+        let settingsItem = NSMenuItem(
+            title: "Cadence Settings…",
+            action: #selector(openSettingsFromMenu(_:)),
+            keyEquivalent: "")
+        settingsItem.target = target
+        settingsItem.isEnabled = true
+        settingsItem.attributedTitle = NSAttributedString(
+            string: "Cadence Settings…",
+            attributes: [.font: NSFont.boldSystemFont(ofSize: 14)])
+        if let baseIcon = NSImage(
+            systemSymbolName: "gearshape.fill",
+            accessibilityDescription: "Cadence Settings")
+        {
+            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+            let icon = baseIcon.withSymbolConfiguration(config) ?? baseIcon
+            icon.isTemplate = true
+            settingsItem.image = icon
+        }
+        menu.addItem(settingsItem)
+        menu.addItem(.separator())
 
         func add(_ title: String, _ action: Selector?, enabled: Bool = true) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -880,16 +899,8 @@ final class CadenceInputController: IMKInputController {
             add("Microphone Restricted", nil, enabled: false)
         }
 
-        add("Cadence Settings…", #selector(openSettingsFromMenu(_:)))
-
-        let canRedeploy = rimeState == .ready || rimeState == .failed
-        let redeployTitle = rimeState == .deploying ? "Deploying Rime…" : "Redeploy Rime"
-        add(redeployTitle, #selector(redeployRimeFromMenu(_:)), enabled: canRedeploy)
-
         let updateTitle = availableUpdateVersion.map { "Update to Cadence \($0)…" } ?? "Check for Updates…"
         add(updateTitle, #selector(checkForUpdatesFromMenu(_:)))
-
-        add("About Cadence", #selector(showAboutFromMenu(_:)))
 
         return menu
     }
@@ -916,10 +927,6 @@ final class CadenceInputController: IMKInputController {
         }
     }
 
-    @objc func redeployRimeFromMenu(_ sender: Any?) {
-        engine.redeploy()
-    }
-
     @objc func checkForUpdatesFromMenu(_ sender: Any?) {
         Task { @MainActor in
             SettingsWindowController.shared.show(tab: .about)
@@ -927,10 +934,5 @@ final class CadenceInputController: IMKInputController {
                 await UpdateStore.shared.checkNow(userInitiated: true)
             }
         }
-    }
-
-    @objc func showAboutFromMenu(_ sender: Any?) {
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.orderFrontStandardAboutPanel(nil)
     }
 }

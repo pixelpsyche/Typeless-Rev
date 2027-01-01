@@ -17,7 +17,6 @@ enum VoiceSettings {
     static let localeKey = "speechLocale"
     static let pushToTalkKeyKey = "pushToTalkKey"
     static let triggerModeKey = "triggerMode"
-    static let speechEngineKey = "speechEngine"
     static let autoDowngradeKey = "autoDowngrade"
 
     static let refinementEngineKey = "refinementEngine"
@@ -80,31 +79,6 @@ enum VoiceSettings {
 
     static func setTriggerMode(_ mode: TriggerMode) {
         UserDefaults.standard.set(mode.rawValue, forKey: triggerModeKey)
-    }
-
-    /// Apple native on-device speech engines (no third-party ASR loaded in-process).
-    enum SpeechEngine: String, CaseIterable {
-        case apple, dictation
-
-        var title: String {
-            switch self {
-            case .apple: return "Apple Speech (Recommended)"
-            case .dictation: return "Apple Dictation (F5)"
-            }
-        }
-    }
-
-    static var speechEngine: SpeechEngine {
-        UserDefaults.standard.string(forKey: speechEngineKey).flatMap(SpeechEngine.init(rawValue:)) ?? .apple
-    }
-
-    static func setSpeechEngine(_ engine: SpeechEngine) {
-        UserDefaults.standard.set(engine.rawValue, forKey: speechEngineKey)
-    }
-
-    /// The Apple recognizer that runs for voice dictation.
-    static var speechModel: SpeechModel {
-        speechEngine == .apple ? .speech : .dictation
     }
 
     static var autoDowngrade: Bool {

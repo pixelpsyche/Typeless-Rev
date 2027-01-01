@@ -69,66 +69,25 @@ private struct TypingSettingsView: View {
             } header: {
                 Text("Pinyin & Bilingual")
             } footer: {
-                Text("Next-word predictions toggle immediately. Fuzzy Pinyin redeploys Rime automatically.")
+                Text("Changes take effect automatically.")
             }
 
             Section {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Button("Open Rime Folder") {
-                            store.openRimeFolder()
-                        }
-                        Button("Redeploy Rime") {
-                            store.redeployRime()
-                        }
-                        .disabled(store.rimeState != .ready && store.rimeState != .failed)
+                LabeledContent("Custom Dictionaries") {
+                    Button("Open Folder…") {
+                        store.openRimeFolder()
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("User Data & Dictionaries")
-                        rimeStatusLabel
-                    }
+                    .buttonStyle(.link)
                 }
 
                 Toggle("Show Extra Menu Bar Icon", isOn: $store.showMenuBarIcon)
             } header: {
-                Text("System & Rime")
+                Text("Advanced")
             } footer: {
-                Text("Cadence controls live inside macOS's Input Source menu. Enable this only if you also want a separate tray icon.")
+                Text("Cadence controls live in macOS's Input Source menu. Enable this only if you also want a separate tray icon.")
             }
         }
         .formStyle(.grouped)
-    }
-
-    @ViewBuilder
-    private var rimeStatusLabel: some View {
-        switch store.rimeState {
-        case .deploying:
-            HStack(spacing: 5) {
-                ProgressView()
-                    .controlSize(.mini)
-                Text("Deploying…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        case .failed:
-            HStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                Text("Failed to start")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        case .ready:
-            Text("Ready")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .idle:
-            Text("Not started")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
     }
 
     private static func switchKeyLabel(_ key: ModeSwitchKey) -> String {
@@ -182,16 +141,10 @@ private struct VoiceSettingsView: View {
                         Text(store.localeIdentifier).tag(store.localeIdentifier)
                     }
                 }
-
-                Picker("Apple Speech Model", selection: $store.appleSpeechModel) {
-                    ForEach(AppleSpeechModelChoice.allCases) { model in
-                        Text(model.title).tag(model)
-                    }
-                }
             } header: {
                 Text("Dictation")
             } footer: {
-                Text("Apple Speech is faster and avoids mixing Chinese into English. Dictation (F5) uses macOS's legacy short-phrase model.")
+                Text("Uses Apple's on-device Speech engine with automatic English and Chinese detection.")
             }
 
             Section("System Readiness") {
@@ -213,6 +166,7 @@ private struct VoiceSettingsView: View {
                         Button("Open vocabulary.txt…") {
                             store.openVocabularyFile()
                         }
+                        .buttonStyle(.link)
                     }
                 }
             }
@@ -333,9 +287,7 @@ private struct RefinementSettingsView: View {
                     ForEach(store.mlxModels) { model in
                         MLXModelRow(
                             model: model,
-                            isSelected: store.selectedMLXModelID == model.id,
                             status: store.mlxStatus(for: model.id),
-                            onSelect: { store.selectMLXModel(model.id) },
                             onDownload: { store.downloadMLXModel(model.id) },
                             onCancel: { store.cancelMLXDownload(model.id) },
                             onLoad: { store.loadMLXModel(model.id) },
@@ -344,14 +296,14 @@ private struct RefinementSettingsView: View {
                             onOpenPage: { store.openModelPage(model) })
                     }
                 } header: {
-                    Text("Local Models")
+                    Text("Local Model")
                 } footer: {
                     if store.mlxDisabledByCrash {
                         Text("Local MLX was paused after repeated crashes. Click Load to re-enable.")
                     } else if store.memoryPressurePaused {
                         Text("Temporarily offloaded while macOS is under memory pressure.")
                     } else {
-                        Text("On-device MLX 4-bit models: MiniCPM5 1B and Nanbeige 4.3 3B. Runs privately on Apple Silicon.")
+                        Text("Nanbeige 4.3 3B runs privately on Apple Silicon using structured JSON refinement.")
                     }
                 }
 
@@ -431,9 +383,7 @@ private struct RefinementSettingsView: View {
 
 private struct MLXModelRow: View {
     let model: MLXModelInfo
-    let isSelected: Bool
     let status: MLXModelStatus
-    let onSelect: () -> Void
     let onDownload: () -> Void
     let onCancel: () -> Void
     let onLoad: () -> Void
@@ -443,25 +393,15 @@ private struct MLXModelRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: onSelect) {
-                HStack(spacing: 8) {
-                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(model.name)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(model.metadataSummary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.name)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(model.metadataSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
 
             Spacer(minLength: 8)
 
@@ -476,7 +416,7 @@ private struct MLXModelRow: View {
             .buttonStyle(.plain)
             .help("View \(model.name) on Hugging Face")
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
