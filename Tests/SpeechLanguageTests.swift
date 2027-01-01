@@ -48,6 +48,25 @@ import CadenceCore
         #expect(LanguagePicker.liveLeader(english: track("Hello"), chinese: track("Hellowo")) == .english)
         #expect(LanguagePicker.liveLeader(english: track(""), chinese: track("")) == .chinese)
         #expect(LanguagePicker.liveLeader(english: track("Hello"), chinese: track("")) == .english)
+        // Stray hallucinated Chinese characters inside mostly-Latin Mandarin output must not hijack English preview.
+        #expect(
+            LanguagePicker.liveLeader(
+                english: track("I want to open settings and check for updates"),
+                chinese: track("哎，want to open set in and check for of date")) == .english)
+        #expect(
+            LanguagePicker.liveLeader(
+                english: track("Continue please"),
+                chinese: track("恳切Ainley please")) == .english)
+        // Genuine code-switched Chinese stays Chinese in live preview.
+        #expect(
+            LanguagePicker.liveLeader(
+                english: track("Don't have PR"),
+                chinese: track("打开 GitHub 看一下 PR")) == .chinese)
+        // Once finalized confidence margin is clear, confidence wins immediately.
+        #expect(
+            LanguagePicker.liveLeader(
+                english: track("Hello", confidence: 0.92),
+                chinese: track("哈喽", confidence: 0.34)) == .english)
     }
 
     // MARK: - Final decision, with the numbers measured on synthesized speech
@@ -90,5 +109,41 @@ import CadenceCore
         let english = track("Ni hao")  // volatile only
         let chinese = track("你好", confidence: 0.9)
         #expect(LanguagePicker.winner(english: english, chinese: chinese, hint: .english) == .chinese)
+    }
+
+    @Test func testEnglishConfidenceMarginBeatsHallucinatedChineseRegardlessOfHint() {
+        // Real empirical cases from DictationTranscriber where zh-CN hallucinated Chinese inside English.
+        let helloEN = track("Hello", confidence: 0.92)
+        let helloZH = track("哈喽", confidence: 0.34)
+        #expect(LanguagePicker.winner(english: helloEN, chinese: helloZH, hint: .chinese) == .english)
+        #expect(LanguagePicker.winner(english: helloEN, chinese: helloZH, hint: nil) == .english)
+
+        let contEN = track("Continue please", confidence: 0.96)
+        let contZH = track("恳切Ainley please", confidence: 0.45)
+        #expect(LanguagePicker.winner(english: contEN, chinese: contZH, hint: .chinese) == .english)
+
+        let openEN = track("I want to open settings and check for updates", confidence: 0.96)
+        let openZH = track("哎，want to open set in and check for of date", confidence: 0.34)
+        #expect(LanguagePicker.winner(english: openEN, chinese: openZH, hint: .chinese) == .english)
+
+        let beijingEN = track("Please send this email to Beijing office tomorrow", confidence: 0.83)
+        let beijingZH = track("所以散这些没有准备shang of face tomorrow", confidence: 0.28)
+        #expect(LanguagePicker.winner(english: beijingEN, chinese: beijingZH, hint: .chinese) == .english)
+        #expect(LanguagePicker.winner(english: beijingEN, chinese: beijingZH, hint: nil) == .english)
+
+        // Moderate English confidence still beats very weak garbled Mandarin track.
+        let accentedEN = track("Refactor this function cleanly", confidence: 0.52)
+        let accentedZH = track("的 factor this function clean", confidence: 0.25)
+        #expect(LanguagePicker.winner(english: accentedEN, chinese: accentedZH, hint: .chinese) == .english)
+    }
+
+    @Test func testMandarinConfidenceMarginBeatsEnglishEvenWithEnglishModeHint() {
+        let zhCodeEN = track("Don't have PR", confidence: 0.12)
+        let zhCodeZH = track("打开 GitHub 看一下 PR", confidence: 0.73)
+        #expect(LanguagePicker.winner(english: zhCodeEN, chinese: zhCodeZH, hint: .english) == .chinese)
+
+        let shortZH_EN = track("Niihau", confidence: 0.55)
+        let shortZH_ZH = track("你好", confidence: 0.96)
+        #expect(LanguagePicker.winner(english: shortZH_EN, chinese: shortZH_ZH, hint: .english) == .chinese)
     }
 }

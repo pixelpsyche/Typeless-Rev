@@ -1,4 +1,5 @@
 import CadenceCore
+import Darwin
 import Foundation
 import MLX
 import MLXLLM
@@ -226,7 +227,7 @@ actor MLXRefiner {
 
         let accepted = RefinePrompt.accept(reply, for: transcript, mode: mode, context: context)
         Log.mlx.info(
-            "local MLX \(model.rawValue, privacy: .public): \(accepted == nil ? "rejected" : "accepted", privacy: .public) in \(String(format: "%.2f", elapsed), privacy: .public)s, \(transcript.count) chars in, \(reply.count) out")
+            "local MLX \(model.rawValue, privacy: .public): \(accepted == nil ? "rejected" : "accepted", privacy: .public) in \(String(format: "%.2f", elapsed), privacy: .public)s, \(transcript.count) chars in, \(accepted?.count ?? reply.count) out")
         return (model, reply, accepted, elapsed)
     }
 
@@ -344,11 +345,13 @@ actor MLXRefiner {
     /// cancelled generation releases its weight references slightly after `unload()`.
     private func releaseCache() {
         MLX.Memory.clearCache()
+        malloc_zone_pressure_relief(nil, 0)
         Task { [weak self] in
             for _ in 0..<12 {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard let self, await self.isUnloaded else { return }
                 MLX.Memory.clearCache()
+                malloc_zone_pressure_relief(nil, 0)
             }
         }
     }

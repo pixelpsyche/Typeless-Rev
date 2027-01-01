@@ -191,7 +191,7 @@ private struct VoiceSettingsView: View {
             } header: {
                 Text("Dictation")
             } footer: {
-                Text("Dictation (F5) is tuned for short phrases and bilingual speech. Long-Form Speech suits extended notes.")
+                Text("Apple Speech is faster and avoids mixing Chinese into English. Dictation (F5) uses macOS's legacy short-phrase model.")
             }
 
             Section("System Readiness") {

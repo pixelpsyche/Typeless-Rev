@@ -18,6 +18,14 @@ enum SpeechSelfTest {
         locale: "zh-CN", voice: "Tingting", phrase: "我今天要去 Costco 买一些 milk 和 eggs，然后回家写代码。",
         expected: ["今天", "代码"])
 
+    private static let accentedEnglish = Case(
+        locale: "en-US", voice: "Tingting", phrase: "I want to open settings and check for updates",
+        expected: ["open", "updates"])
+
+    private static let shortEnglish = Case(
+        locale: "en-US", voice: "Samantha", phrase: "Continue please",
+        expected: ["continue", "please"])
+
     private static let cases = [
         Case(locale: "en-US", voice: "Samantha", phrase: "Hello world. This is a speech test.",
             expected: ["hello", "speech test"]),
@@ -139,7 +147,7 @@ enum SpeechSelfTest {
 
             if installedLocales.isSuperset(of: cases.map(\.locale)) {
                 autoRan = true
-                for testCase in cases + [mixed] {
+                for testCase in cases + [mixed, accentedEnglish, shortEnglish] {
                     let audio = FileManager.default.temporaryDirectory
                         .appendingPathComponent("cadence-speech-\(UUID().uuidString).aiff")
                     defer { try? FileManager.default.removeItem(at: audio) }
@@ -150,7 +158,13 @@ enum SpeechSelfTest {
                     say.waitUntilExit()
 
                     let wrongHint: SpeechLanguage = testCase.language == .english ? .chinese : .english
-                    let name = testCase.phrase == mixed.phrase ? "mixed" : testCase.locale
+                    let name: String =
+                        switch testCase.phrase {
+                        case mixed.phrase: "mixed"
+                        case accentedEnglish.phrase: "en-accent"
+                        case shortEnglish.phrase: "en-short"
+                        default: testCase.locale
+                        }
                     var finalText: String?
                     var failure: VoiceError?
                     let session = VoiceSession(recognition: .auto(hint: wrongHint), model: model, feed: FileFeed(url: audio))
@@ -168,6 +182,10 @@ enum SpeechSelfTest {
                     let lowered = finalText?.lowercased() ?? ""
                     check("auto \(model) \(name): transcript contains spoken words", testCase.expected.allSatisfy(lowered.contains),
                         finalText ?? "none")
+                    if testCase.language == .english, let finalText {
+                        check("auto \(model) \(name): no stray Chinese in English transcript",
+                            LanguagePicker.hanCharacterCount(finalText) == 0, finalText)
+                    }
                 }
             } else {
                 print("SKIP  auto \(model): skipped because speech asset is not installed")

@@ -1,5 +1,6 @@
 import CLibrime
 import CadenceCore
+import Darwin
 import Foundation
 
 struct RimeCandidateItem: Equatable {
@@ -123,6 +124,7 @@ final class RimeEngine {
         liveSessions.removeAll(keepingCapacity: false)
         releaseRetainedStrings()
         state = .idle
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     /// Recompiles the dictionaries and reloads the user's config, like Squirrel's "Deploy".
@@ -164,6 +166,7 @@ final class RimeEngine {
             Log.rime.error("deployment finished with problems (session probe: \(probe != 0))")
         }
         state = probe != 0 ? .ready : .failed
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     fileprivate func handleNotification(type: String, value: String) {

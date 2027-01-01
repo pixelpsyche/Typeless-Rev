@@ -41,26 +41,26 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 /// Apple's on-device speech recognition models exposed in Voice settings.
 enum AppleSpeechModelChoice: String, CaseIterable, Identifiable {
-    case dictation
     case longForm
+    case dictation
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .longForm: return "Apple Speech (Recommended)"
         case .dictation: return "Dictation (F5)"
-        case .longForm: return "Long-Form Speech"
         }
     }
 
     init(speechEngine: VoiceSettings.SpeechEngine) {
-        self = speechEngine == .apple ? .longForm : .dictation
+        self = speechEngine == .dictation ? .dictation : .longForm
     }
 
     var speechEngine: VoiceSettings.SpeechEngine {
         switch self {
-        case .dictation: return .dictation
         case .longForm: return .apple
+        case .dictation: return .dictation
         }
     }
 }
@@ -421,7 +421,7 @@ final class SettingsStore {
         }
     }
 
-    var appleSpeechModel: AppleSpeechModelChoice = .dictation {
+    var appleSpeechModel: AppleSpeechModelChoice = .longForm {
         didSet {
             guard !isReloading else { return }
             VoiceSettings.setSpeechEngine(appleSpeechModel.speechEngine)
