@@ -26,6 +26,18 @@ import CadenceCore
         let zhLocal = RefinePrompt.localInstructions(for: "嗯 我们 把 Swift 代码 重构 一下", mode: .polish, style: .plain)
         #expect(zhLocal.contains("书面中文"))
         #expect(zhLocal.contains("英文单词"))
+
+        // An isolated stray Han character inside an English sentence must NOT flip local refinement to Chinese.
+        let strayHanEnglish = RefinePrompt.localInstructions(
+            for: "哎 I want to open settings and check for updates", mode: .polish, style: .plain)
+        #expect(strayHanEnglish.contains("strictly in English"))
+        #expect(!strayHanEnglish.contains("书面中文"))
+
+        // Pure 1-char Chinese or Chinese-with-English-terms still uses Chinese instructions.
+        let singleHan = RefinePrompt.localInstructions(for: "好", mode: .polish, style: .plain)
+        #expect(singleHan.contains("书面中文"))
+        let codeSwitchZh = RefinePrompt.localInstructions(for: "帮我看下 GitHub Actions", mode: .polish, style: .plain)
+        #expect(codeSwitchZh.contains("书面中文"))
     }
 
     @Test func testAcceptStripsWrappersQuotesAndFences() {

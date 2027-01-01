@@ -66,9 +66,9 @@ enum UISelfTest {
         // MARK: SpeechEngine policy (Apple native only, no Whisper)
         check(
             "SpeechEngine only contains Apple native engines",
-            VoiceSettings.SpeechEngine.allCases == [.dictation, .apple],
+            VoiceSettings.SpeechEngine.allCases == [.apple, .dictation],
             VoiceSettings.SpeechEngine.allCases.map(\.rawValue).joined(separator: ", "))
-        check("SpeechEngine defaults to Apple Dictation", VoiceSettings.speechEngine == .dictation)
+        check("SpeechEngine defaults to Apple Speech", VoiceSettings.speechEngine == .apple)
 
         // MARK: Native Input Source Menu (Zero extra tray icon by default)
         check("extra menu bar tray icon defaults to off", !VoiceSettings.showMenuBarIcon)
@@ -321,6 +321,7 @@ enum UISelfTest {
         check("Settings supports Dark appearance", controller.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
         controller.setAppearance(nil)
         controller.close()
+        check("Settings releases SwiftUI contentView on close to save memory", controller.window.contentView == nil)
 
         // MARK: VoiceHUD (Light & Dark)
         let caret = NSRect(x: 300, y: 400, width: 2, height: 18)

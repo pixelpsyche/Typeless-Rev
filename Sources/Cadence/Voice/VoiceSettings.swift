@@ -84,18 +84,18 @@ enum VoiceSettings {
 
     /// Apple native on-device speech engines (no third-party ASR loaded in-process).
     enum SpeechEngine: String, CaseIterable {
-        case dictation, apple
+        case apple, dictation
 
         var title: String {
             switch self {
+            case .apple: return "Apple Speech (Recommended)"
             case .dictation: return "Apple Dictation (F5)"
-            case .apple: return "Apple Speech"
             }
         }
     }
 
     static var speechEngine: SpeechEngine {
-        UserDefaults.standard.string(forKey: speechEngineKey).flatMap(SpeechEngine.init(rawValue:)) ?? .dictation
+        UserDefaults.standard.string(forKey: speechEngineKey).flatMap(SpeechEngine.init(rawValue:)) ?? .apple
     }
 
     static func setSpeechEngine(_ engine: SpeechEngine) {

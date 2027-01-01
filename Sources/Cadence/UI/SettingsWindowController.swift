@@ -1,7 +1,9 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 /// Native macOS Settings window with `.preference` toolbar tabs hosting SwiftUI grouped forms.
+/// Releases its SwiftUI hosting view hierarchy when closed so the background IME stays lean.
 @MainActor
 final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDelegate {
     static let shared = SettingsWindowController()
@@ -10,7 +12,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
     let store: SettingsStore
     let window: NSWindow
     private let toolbar: NSToolbar
-    private let hostingView: NSHostingView<SettingsRootView>
+    private var hostingView: NSHostingView<SettingsRootView>?
     private var hasPositioned = false
 
     private(set) var selectedTab: SettingsTab = .typing
@@ -18,7 +20,6 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
     init(store: SettingsStore? = nil) {
         let resolvedStore = store ?? .shared
         self.store = resolvedStore
-        self.hostingView = NSHostingView(rootView: SettingsRootView(store: resolvedStore, selectedTab: .typing))
         self.toolbar = NSToolbar(identifier: NSToolbar.Identifier("CadenceSettingsToolbar"))
         self.window = SettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: Self.windowWidth, height: 460),
@@ -33,7 +34,6 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.contentView = hostingView
 
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel
@@ -43,17 +43,35 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
         window.toolbar = toolbar
 
         resolvedStore.onLayoutAffectingChange = { [weak self] in
-            self?.updateContentHeight(animated: true)
+            guard let self, self.hostingView != nil else { return }
+            self.updateContentHeight(animated: true)
         }
-
-        updateContentHeight(animated: false)
     }
 
     var isVisible: Bool { window.isVisible }
 
+    @discardableResult
+    private func ensureHostingView() -> NSHostingView<SettingsRootView> {
+        if let hostingView {
+            return hostingView
+        }
+        let view = NSHostingView(rootView: SettingsRootView(store: store, selectedTab: selectedTab))
+        window.contentView = view
+        hostingView = view
+        return view
+    }
+
+    private func releaseHostingView() {
+        guard hostingView != nil else { return }
+        window.contentView = nil
+        hostingView = nil
+        malloc_zone_pressure_relief(nil, 0)
+    }
+
     func show(tab: SettingsTab? = nil) {
         store.reloadFromDefaults()
         store.refreshSystemStatus()
+        _ = ensureHostingView()
         if let tab {
             selectTab(tab, animated: false)
         } else {
@@ -71,12 +89,18 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
         selectedTab = tab
         toolbar.selectedItemIdentifier = tab.toolbarIdentifier
         window.title = tab.title
-        hostingView.rootView = SettingsRootView(store: store, selectedTab: tab)
+        let view = ensureHostingView()
+        view.rootView = SettingsRootView(store: store, selectedTab: tab)
         updateContentHeight(animated: animated)
     }
 
     func close() {
         window.close()
+        releaseHostingView()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        releaseHostingView()
     }
 
     func setAppearance(_ appearance: NSAppearance?) {
@@ -114,7 +138,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
         }
     }
 
-    private func measuredScrollDocumentHeight() -> CGFloat? {
+    private func measuredScrollDocumentHeight(in hostingView: NSView) -> CGFloat? {
         func findScrollView(in view: NSView) -> NSScrollView? {
             if let scrollView = view as? NSScrollView { return scrollView }
             for subview in view.subviews {
@@ -131,10 +155,11 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate, NSWindowDeleg
     }
 
     func updateContentHeight(animated: Bool) {
+        let hostingView = ensureHostingView()
         let fallbackHeight = preferredContentHeight(for: selectedTab)
         hostingView.frame = NSRect(origin: .zero, size: NSSize(width: Self.windowWidth, height: fallbackHeight))
         hostingView.layoutSubtreeIfNeeded()
-        let measured = measuredScrollDocumentHeight()
+        let measured = measuredScrollDocumentHeight(in: hostingView)
         let targetHeight = min(760, max(fallbackHeight, measured ?? fallbackHeight))
         let currentFrame = window.frame
         let contentRect = NSRect(x: 0, y: 0, width: Self.windowWidth, height: targetHeight)

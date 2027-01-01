@@ -313,8 +313,18 @@ final class VoiceSession {
             let value = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
             return String(format: "%.2fs", value)
         }
+        let trackDetail: String
+        if case .auto = recognition, tracks.count >= 2 {
+            let enC = tracks[0].confidence.map { String(format: "%.2f", $0) } ?? "-"
+            let zhC = tracks[1].confidence.map { String(format: "%.2f", $0) } ?? "-"
+            let han = String(format: "%.2f", LanguagePicker.hanShare(tracks[1].text))
+            let lang = detectedLanguage.map { String(describing: $0) } ?? "-"
+            trackDetail = ", auto \(lang) (en \(enC) / zh \(zhC), han \(han))"
+        } else {
+            trackDetail = ""
+        }
         Log.ime.info(
-            "voice summary: \(outcome, privacy: .public), \(String(describing: self.model), privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, microphone \(seconds(self.microphoneAt), privacy: .public), ready \(seconds(self.readyAt), privacy: .public), first text \(seconds(self.firstTextAt), privacy: .public), total \(seconds(self.startedAt.duration(to: .now)), privacy: .public)")
+            "voice summary: \(outcome, privacy: .public), \(String(describing: self.model), privacy: .public)\(trackDetail, privacy: .public), setup \(self.setupFinished ? "done" : "not done", privacy: .public), peak level \(String(format: "%.2f", self.peakLevel), privacy: .public), \(self.updates) updates, \(characters) characters, microphone \(seconds(self.microphoneAt), privacy: .public), ready \(seconds(self.readyAt), privacy: .public), first text \(seconds(self.firstTextAt), privacy: .public), total \(seconds(self.startedAt.duration(to: .now)), privacy: .public)")
     }
 
     private func fail(_ error: VoiceError) {
