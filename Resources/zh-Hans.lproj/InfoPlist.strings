@@ -1,0 +1,4 @@
+/* Bundle & input source display names in System Settings and the menu bar. */
+"CFBundleName" = "Cadence";
+"CFBundleDisplayName" = "Cadence";
+"com.nyaaorick.inputmethod.Cadence.English" = "Cadence";
