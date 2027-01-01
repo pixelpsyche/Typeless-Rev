@@ -686,11 +686,11 @@ final class SettingsStore {
     // MARK: - Updates & Links
 
     var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.3"
     }
 
     var appBuildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
     }
 
     func checkForUpdates() {

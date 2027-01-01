@@ -62,6 +62,12 @@ enum UISelfTest {
         }
         preferenceKeys.forEach { defaults.removeObject(forKey: $0) }
 
+        // MARK: Localized Bundle Names (prevents literal "CFBundleName" in macOS Input Sources / Settings)
+        let locBundleName = Bundle.main.localizedString(forKey: "CFBundleName", value: nil, table: "InfoPlist")
+        let locDisplayName = Bundle.main.localizedString(forKey: "CFBundleDisplayName", value: nil, table: "InfoPlist")
+        check("InfoPlist.strings defines CFBundleName as Cadence", locBundleName == "Cadence", locBundleName)
+        check("InfoPlist.strings defines CFBundleDisplayName as Cadence", locDisplayName == "Cadence", locDisplayName)
+
         // MARK: Native Input Source Menu (Zero extra tray icon by default)
         check("extra menu bar tray icon defaults to off", !VoiceSettings.showMenuBarIcon)
         let inputMenuReady = CadenceInputController.buildInputSourceMenu(
